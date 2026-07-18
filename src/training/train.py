@@ -8,7 +8,11 @@ Usage:
 import argparse
 from pathlib import Path
 
+import numpy as np
 import yaml
+from ultralytics.models.yolo.detect import DetectionTrainer
+
+from src.losses.class_balanced import class_balanced_weights
 
 
 def parse_args() -> argparse.Namespace:
@@ -42,6 +46,19 @@ def resolve_weights(model_config: dict) -> str:
     if model_config["pretrained"]:
         return model_config["weights_pretrained"]
     return model_config["weights_scratch"]
+
+
+def build_long_tail_trainer(beta: float) -> type:
+    """Return a DetectionTrainer subclass whose compute_class_weights uses class_balanced_weights(beta=beta)."""
+
+    class LongTailDetectionTrainer(DetectionTrainer):
+        def compute_class_weights(self, class_counts):
+            """Class-balanced (Cui et al., 2019) weights, overriding the built-in inverse-frequency formula."""
+            counts = [int(round(n)) for n in class_counts]
+            weights = class_balanced_weights(counts, beta=beta)
+            return np.array(weights, dtype=np.float32)
+
+    return LongTailDetectionTrainer
 
 
 def main() -> None:

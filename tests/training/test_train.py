@@ -6,6 +6,7 @@ import yaml
 
 from src.losses.class_balanced import class_balanced_weights
 from src.training.train import (
+    build_long_tail_trainer,
     load_model_config,
     load_train_config,
     resolve_dataset_root,
@@ -98,3 +99,21 @@ class TestResolveWeights:
         }
 
         assert resolve_weights(model_config) == "yolo11n.yaml"
+
+
+class TestBuildLongTailTrainer:
+    def test_returns_detection_trainer_subclass(self):
+        from ultralytics.models.yolo.detect import DetectionTrainer
+
+        trainer_cls = build_long_tail_trainer(beta=0.999)
+
+        assert issubclass(trainer_cls, DetectionTrainer)
+
+    def test_compute_class_weights_matches_class_balanced_weights(self):
+        trainer_cls = build_long_tail_trainer(beta=0.999)
+        class_counts = np.array([23275.0, 1345.0, 3363.0, 5348.0], dtype=np.float32)
+
+        result = trainer_cls.compute_class_weights(None, class_counts)
+
+        expected = class_balanced_weights([23275, 1345, 3363, 5348], beta=0.999)
+        np.testing.assert_allclose(result, expected, rtol=1e-6)

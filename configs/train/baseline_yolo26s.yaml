@@ -1,0 +1,10 @@
+# Baseline (no long-tail) on YOLO26s @ 1280px, for a clean before/after
+# comparison against configs/train/longtail_yolo26s.yaml on the same
+# architecture/resolution (the existing baseline.yaml is YOLO11n @ 960px).
+name: baseline_yolo26s
+data: ../data/dataset.yaml
+model: ../models/yolo26s.yaml
+epochs: 100
+batch: 16
+long_tail:
+  enabled: false

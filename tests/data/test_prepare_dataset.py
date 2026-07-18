@@ -1,8 +1,9 @@
 """Tests for src.data.prepare_dataset."""
 
 import pytest
+import yaml
 
-from src.data.prepare_dataset import validate_split
+from src.data.prepare_dataset import validate_split, write_dataset_yaml
 
 
 class TestValidateSplit:
@@ -45,3 +46,29 @@ class TestValidateSplit:
 
         with pytest.raises(ValueError, match="img0001"):
             validate_split(images_dir, labels_dir)
+
+
+class TestWriteDatasetYaml:
+    def test_writes_expected_structure(self, tmp_path):
+        dataset_root = tmp_path / "dataset"
+        dataset_root.mkdir()
+        output_path = tmp_path / "generated" / "dataset.yaml"
+
+        result = write_dataset_yaml(dataset_root, output_path)
+
+        assert result == output_path
+        assert output_path.exists()
+        content = yaml.safe_load(output_path.read_text())
+        assert content["path"] == str(dataset_root.resolve())
+        assert content["train"] == "images/train"
+        assert content["val"] == "images/val"
+        assert content["names"] == {0: "car", 1: "hov", 2: "person", 3: "motorcycle"}
+
+    def test_creates_missing_parent_directory(self, tmp_path):
+        dataset_root = tmp_path / "dataset"
+        dataset_root.mkdir()
+        output_path = tmp_path / "nested" / "dir" / "dataset.yaml"
+
+        write_dataset_yaml(dataset_root, output_path)
+
+        assert output_path.exists()

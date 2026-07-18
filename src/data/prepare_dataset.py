@@ -7,6 +7,10 @@ Ultralytics' train()/val() calls can consume via `data=`.
 
 from pathlib import Path
 
+import yaml
+
+_CLASS_NAMES = {0: "car", 1: "hov", 2: "person", 3: "motorcycle"}
+
 
 def validate_split(images_dir: Path, labels_dir: Path) -> None:
     """Raise if any image is missing its label file or vice versa."""
@@ -33,4 +37,13 @@ def validate_split(images_dir: Path, labels_dir: Path) -> None:
 
 def write_dataset_yaml(dataset_root: Path, output_path: Path) -> Path:
     """Write an Ultralytics-format dataset YAML pointing at dataset_root, return its path."""
-    raise NotImplementedError
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    content = {
+        "path": str(dataset_root.resolve()),
+        "train": "images/train",
+        "val": "images/val",
+        "names": _CLASS_NAMES,
+    }
+    with output_path.open("w") as f:
+        yaml.safe_dump(content, f, sort_keys=False, allow_unicode=True)
+    return output_path

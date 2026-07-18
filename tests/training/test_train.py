@@ -10,7 +10,9 @@ from src.training.train import (
     load_model_config,
     load_train_config,
     resolve_dataset_root,
+    resolve_model_class,
     resolve_weights,
+    validate_long_tail_support,
 )
 
 
@@ -117,3 +119,42 @@ class TestBuildLongTailTrainer:
 
         expected = class_balanced_weights([23275, 1345, 3363, 5348], beta=0.999)
         np.testing.assert_allclose(result, expected, rtol=1e-6)
+
+
+class TestResolveModelClass:
+    def test_yolo11_family_returns_yolo(self):
+        from ultralytics import YOLO
+
+        assert resolve_model_class({"family": "yolo11"}) is YOLO
+
+    def test_yolo26_family_returns_yolo(self):
+        from ultralytics import YOLO
+
+        assert resolve_model_class({"family": "yolo26"}) is YOLO
+
+    def test_rtdetr_family_returns_rtdetr(self):
+        from ultralytics import RTDETR
+
+        assert resolve_model_class({"family": "rtdetr"}) is RTDETR
+
+    def test_unknown_family_raises(self):
+        with pytest.raises(ValueError, match="unknown_family"):
+            resolve_model_class({"family": "unknown_family"})
+
+
+class TestValidateLongTailSupport:
+    def test_yolo11_with_long_tail_enabled_does_not_raise(self):
+        validate_long_tail_support({"family": "yolo11"}, {"enabled": True})
+
+    def test_yolo26_with_long_tail_enabled_does_not_raise(self):
+        validate_long_tail_support({"family": "yolo26"}, {"enabled": True})
+
+    def test_rtdetr_with_long_tail_enabled_raises(self):
+        with pytest.raises(NotImplementedError, match="rtdetr"):
+            validate_long_tail_support({"family": "rtdetr"}, {"enabled": True})
+
+    def test_rtdetr_with_long_tail_disabled_does_not_raise(self):
+        validate_long_tail_support({"family": "rtdetr"}, {"enabled": False})
+
+    def test_rtdetr_with_no_long_tail_key_does_not_raise(self):
+        validate_long_tail_support({"family": "rtdetr"}, {})

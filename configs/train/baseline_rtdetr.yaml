@@ -1,0 +1,10 @@
+# RT-DETR baseline (no long-tail -- not supported for this family yet, see
+# configs/models/rtdetr.yaml). Gives the transformer-based architecture
+# comparison point alongside the YOLO11/YOLO26 family.
+name: baseline_rtdetr
+data: ../data/dataset.yaml
+model: ../models/rtdetr.yaml
+epochs: 100
+batch: 16
+long_tail:
+  enabled: false

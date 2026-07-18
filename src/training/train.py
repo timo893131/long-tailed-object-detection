@@ -10,8 +10,11 @@ from pathlib import Path
 
 import numpy as np
 import yaml
-from ultralytics import YOLO
+from ultralytics import RTDETR, YOLO
 from ultralytics.models.yolo.detect import DetectionTrainer
+
+_LONG_TAIL_SUPPORTED_FAMILIES = ("yolo11", "yolo26")
+_MODEL_CLASS_BY_FAMILY = {"yolo11": YOLO, "yolo26": YOLO, "rtdetr": RTDETR}
 
 from src.data.prepare_dataset import write_dataset_yaml
 from src.losses.class_balanced import class_balanced_weights
@@ -50,6 +53,30 @@ def resolve_weights(model_config: dict) -> str:
     return model_config["weights_scratch"]
 
 
+def resolve_model_class(model_config: dict) -> type:
+    """Return the Ultralytics model class (YOLO or RTDETR) for model_config['family']."""
+    family = model_config["family"]
+    if family not in _MODEL_CLASS_BY_FAMILY:
+        raise ValueError(f"unknown_family: {family!r}; expected one of {list(_MODEL_CLASS_BY_FAMILY)}")
+    return _MODEL_CLASS_BY_FAMILY[family]
+
+
+def validate_long_tail_support(model_config: dict, long_tail: dict) -> None:
+    """Raise if long_tail.enabled is requested for a family without a supported hook.
+
+    build_long_tail_trainer only overrides DetectionTrainer.compute_class_weights,
+    which YOLO11/YOLO26 use. RT-DETR's RTDETRDetectionLoss is hardcoded
+    (use_vfl=True, gamma=1.5 in RTDETRDetectionModel.init_criterion) and doesn't
+    read model.class_weights, so the same override has no effect there.
+    """
+    family = model_config["family"]
+    if long_tail.get("enabled") and family not in _LONG_TAIL_SUPPORTED_FAMILIES:
+        raise NotImplementedError(
+            f"long_tail.enabled=True is not supported for family={family!r} yet "
+            f"(only {_LONG_TAIL_SUPPORTED_FAMILIES} use the compute_class_weights hook)."
+        )
+
+
 def build_long_tail_trainer(beta: float) -> type:
     """Return a DetectionTrainer subclass whose compute_class_weights uses class_balanced_weights(beta=beta)."""
 
@@ -72,6 +99,10 @@ def main() -> None:
 
     model_config = load_model_config(config["model"])
     weights = resolve_weights(model_config)
+    model_cls = resolve_model_class(model_config)
+
+    long_tail = config.get("long_tail", {})
+    validate_long_tail_support(model_config, long_tail)
 
     train_kwargs = {
         "data": str(dataset_yaml_path),
@@ -82,12 +113,11 @@ def main() -> None:
         "name": config["name"],
     }
 
-    long_tail = config.get("long_tail", {})
     if long_tail.get("enabled") and long_tail.get("strategy") == "class_balanced":
         train_kwargs["trainer"] = build_long_tail_trainer(beta=long_tail["beta"])
         train_kwargs["cls_pw"] = 1.0
 
-    YOLO(weights).train(**train_kwargs)
+    model_cls(weights).train(**train_kwargs)
 
 
 if __name__ == "__main__":

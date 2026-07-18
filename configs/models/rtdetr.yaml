@@ -1,7 +1,10 @@
-# Model selection config consumed by src/training/train.py (not yet implemented).
+# Model selection config consumed by src/training/train.py.
+# RT-DETR's RTDETRDetectionLoss is hardcoded (use_vfl=True, gamma=1.5) and
+# doesn't read model.class_weights, so long_tail.enabled is not supported for
+# this family yet -- see validate_long_tail_support in src/training/train.py.
 family: rtdetr
 scale: l # l | x
 pretrained: true
 weights_pretrained: rtdetr-l.pt
 weights_scratch: rtdetr-l.yaml
-input_size: 640
+input_size: 960

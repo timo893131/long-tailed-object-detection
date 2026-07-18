@@ -1,0 +1,13 @@
+# Long-tail config on YOLO26s @ 1280px: scaled-up model + higher resolution,
+# aimed at the dense small-object aerial imagery in this dataset.
+# Verified compatible with the same class_balanced integration built for
+# YOLO11 via a 1-epoch dry-run (Class weights matched YOLO11's run exactly).
+name: longtail_yolo26s
+data: ../data/dataset.yaml
+model: ../models/yolo26s.yaml
+epochs: 100
+batch: 16
+long_tail:
+  enabled: true
+  strategy: class_balanced
+  beta: 0.999

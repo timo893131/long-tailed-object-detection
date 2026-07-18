@@ -1,0 +1,11 @@
+# Model selection config consumed by src/training/train.py.
+# YOLO26: newer generation than YOLO11, NMS-free end-to-end detection head.
+# Its loss (E2EDetectLoss) wraps two v8DetectionLoss instances internally,
+# so the compute_class_weights integration built for YOLO11 applies here
+# unchanged -- verified with a 1-epoch dry-run before committing to a full run.
+family: yolo26
+scale: s # n | s | m | l | x — trade off speed vs accuracy vs VRAM
+pretrained: true
+weights_pretrained: yolo26s.pt
+weights_scratch: yolo26s.yaml
+input_size: 1280 # higher resolution for dense small objects in aerial imagery

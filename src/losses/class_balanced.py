@@ -7,10 +7,14 @@ internal loss classes directly.
 
 from typing import Sequence
 
+from src.data.class_stats import class_weights_from_counts
+
 
 def class_balanced_weights(class_counts: Sequence[int], beta: float = 0.999) -> list[float]:
     """Effective-number-of-samples re-weighting (Cui et al., CVPR 2019)."""
-    raise NotImplementedError
+    counts = {class_id: n for class_id, n in enumerate(class_counts)}
+    weights = class_weights_from_counts(counts, beta=beta)
+    return [weights[class_id] for class_id in range(len(class_counts))]
 
 
 def focal_weight(prob: float, gamma: float = 2.0) -> float:

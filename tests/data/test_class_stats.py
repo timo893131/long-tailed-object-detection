@@ -2,7 +2,7 @@
 
 import pytest
 
-from src.data.class_stats import count_objects_per_class
+from src.data.class_stats import class_weights_from_counts, count_objects_per_class
 
 
 def _write_label_file(path, lines):
@@ -49,3 +49,31 @@ class TestCountObjectsPerClass:
 
         with pytest.raises(ValueError, match="bad.txt"):
             count_objects_per_class(tmp_path)
+
+
+class TestClassWeightsFromCounts:
+    def test_rare_class_gets_higher_weight(self):
+        weights = class_weights_from_counts({0: 20000, 1: 1000}, beta=0.999)
+
+        assert weights[1] > weights[0]
+
+    def test_uniform_counts_gives_equal_weights(self):
+        weights = class_weights_from_counts({0: 500, 1: 500, 2: 500}, beta=0.999)
+
+        for w in weights.values():
+            assert w == pytest.approx(1.0, rel=1e-6)
+
+    def test_weights_average_to_one(self):
+        weights = class_weights_from_counts(
+            {0: 23275, 1: 1345, 2: 3363, 3: 5348}, beta=0.999
+        )
+
+        assert sum(weights.values()) / len(weights) == pytest.approx(1.0, rel=1e-6)
+
+    def test_empty_counts_raises(self):
+        with pytest.raises(ValueError):
+            class_weights_from_counts({})
+
+    def test_zero_count_class_raises(self):
+        with pytest.raises(ValueError, match="1"):
+            class_weights_from_counts({0: 100, 1: 0})

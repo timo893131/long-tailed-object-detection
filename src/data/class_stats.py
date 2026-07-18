@@ -36,4 +36,18 @@ def count_objects_per_class(labels_dir: Path) -> dict[int, int]:
 
 def class_weights_from_counts(counts: dict[int, int], beta: float = 0.999) -> dict[int, float]:
     """Derive class-balanced re-weighting coefficients (Cui et al., 2019) from raw counts."""
-    raise NotImplementedError
+    if not counts:
+        raise ValueError("counts is empty; cannot compute class weights")
+
+    zero_count_classes = sorted(c for c, n in counts.items() if n <= 0)
+    if zero_count_classes:
+        raise ValueError(
+            f"class(es) {zero_count_classes} have a non-positive count; "
+            "class-balanced weights are undefined for unobserved classes"
+        )
+
+    raw_weights = {
+        class_id: (1.0 - beta) / (1.0 - beta**n) for class_id, n in counts.items()
+    }
+    mean_raw_weight = sum(raw_weights.values()) / len(raw_weights)
+    return {class_id: w / mean_raw_weight for class_id, w in raw_weights.items()}

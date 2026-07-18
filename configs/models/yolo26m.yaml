@@ -1,0 +1,9 @@
+# Model selection config consumed by src/training/train.py.
+# YOLO26m: larger scale than yolo26s.yaml (~22M params vs ~10M) for more
+# capacity, aimed at closing the gap toward the mAP50-95 >= 35% target.
+family: yolo26
+scale: m # n | s | m | l | x — trade off speed vs accuracy vs VRAM
+pretrained: true
+weights_pretrained: yolo26m.pt
+weights_scratch: yolo26m.yaml
+input_size: 1280

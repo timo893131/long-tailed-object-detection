@@ -1,0 +1,12 @@
+# Long-tail config on YOLO26m @ 1280px: more model capacity than YOLO26s,
+# aimed at closing the gap toward the mAP50-95 >= 35% target (YOLO26s
+# long-tail reached 27.7%).
+name: longtail_yolo26m
+data: ../data/dataset.yaml
+model: ../models/yolo26m.yaml
+epochs: 100
+batch: 16
+long_tail:
+  enabled: true
+  strategy: class_balanced
+  beta: 0.999

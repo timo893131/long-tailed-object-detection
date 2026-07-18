@@ -10,8 +10,10 @@ from pathlib import Path
 
 import numpy as np
 import yaml
+from ultralytics import YOLO
 from ultralytics.models.yolo.detect import DetectionTrainer
 
+from src.data.prepare_dataset import write_dataset_yaml
 from src.losses.class_balanced import class_balanced_weights
 
 
@@ -64,7 +66,28 @@ def build_long_tail_trainer(beta: float) -> type:
 def main() -> None:
     args = parse_args()
     config = load_train_config(args.config)
-    raise NotImplementedError(f"Trainer wiring not implemented yet (config={args.config}).")
+
+    dataset_root = resolve_dataset_root(config["data"])
+    dataset_yaml_path = write_dataset_yaml(dataset_root, Path("outputs/dataset.yaml"))
+
+    model_config = load_model_config(config["model"])
+    weights = resolve_weights(model_config)
+
+    train_kwargs = {
+        "data": str(dataset_yaml_path),
+        "epochs": config["epochs"],
+        "batch": config["batch"],
+        "imgsz": model_config["input_size"],
+        "project": str(Path("outputs/runs").resolve()),
+        "name": config["name"],
+    }
+
+    long_tail = config.get("long_tail", {})
+    if long_tail.get("enabled") and long_tail.get("strategy") == "class_balanced":
+        train_kwargs["trainer"] = build_long_tail_trainer(beta=long_tail["beta"])
+        train_kwargs["cls_pw"] = 1.0
+
+    YOLO(weights).train(**train_kwargs)
 
 
 if __name__ == "__main__":

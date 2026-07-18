@@ -10,7 +10,25 @@ from pathlib import Path
 
 def validate_split(images_dir: Path, labels_dir: Path) -> None:
     """Raise if any image is missing its label file or vice versa."""
-    raise NotImplementedError
+    image_stems = {p.stem for p in images_dir.glob("*.png")}
+    label_stems = {p.stem for p in labels_dir.glob("*.txt")}
+
+    missing_labels = sorted(image_stems - label_stems)
+    missing_images = sorted(label_stems - image_stems)
+
+    if missing_labels or missing_images:
+        parts = []
+        if missing_labels:
+            parts.append(
+                f"{len(missing_labels)} image(s) missing a label file "
+                f"(e.g. {missing_labels[:10]})"
+            )
+        if missing_images:
+            parts.append(
+                f"{len(missing_images)} label file(s) missing an image "
+                f"(e.g. {missing_images[:10]})"
+            )
+        raise ValueError("; ".join(parts))
 
 
 def write_dataset_yaml(dataset_root: Path, output_path: Path) -> Path:

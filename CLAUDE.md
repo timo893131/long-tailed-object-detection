@@ -24,11 +24,16 @@
   不可寫進程式碼或 config)
 
 ## 常用指令(Claude 猜不到的才寫)
-> 訓練/推論/評估邏輯尚未實作(見「專案特有的坑」)。以下是**預期**的呼叫方式,
-> 實作完成前不保證能執行:
-- 訓練(尚未實作):`python -m src.training.train --config configs/train/baseline.yaml`
+> 從這輪開始,`src/training/train.py` 真的 import `ultralytics`——底下指令
+> 一律要用 `ltod` conda 環境的 Python(`/home/m11102129/.conda/envs/ltod/bin/python3`),
+> 不能用目前 shell 預設的 `clip_env`(沒有裝 ultralytics)。
+- 跑全部測試:`/home/m11102129/.conda/envs/ltod/bin/python3 -m pytest tests/ -v`
+- 訓練(YOLO11 + class_balanced,已用 dry-run 驗證可跑):
+  `/home/m11102129/.conda/envs/ltod/bin/python3 -m src.training.train --config configs/train/longtail_lossreweight.yaml`
+- 訓練(baseline,無長尾處理):
+  `/home/m11102129/.conda/envs/ltod/bin/python3 -m src.training.train --config configs/train/baseline.yaml`
 - 推論/產生 submission(尚未實作):`python -m src.inference.predict --weights <ckpt> --images <dir>`
-- 資料集統計(尚未實作):`python -m src.data.class_stats`
+- 資料集統計:`/home/m11102129/.conda/envs/ltod/bin/python3 -c "from pathlib import Path; from src.data.class_stats import count_objects_per_class; print(count_objects_per_class(Path('data/content/dataset/labels/train')))"`
 
 ## 程式風格(只寫「跟預設不同」的規則)
 - 語言/框架慣例:訓練/推論 CLI 一律用 `argparse` + `configs/*.yaml`
@@ -101,8 +106,20 @@
   測試集**(550 張);測試集本機目前沒有
 - 資料集長尾比例:car : hov ≈ 17.3 : 1(car 23275、motorcycle 5348、
   person 3363、hov 1345),做長尾策略調參時以此為基準
-- `src/` 下所有模組目前是空殼(`NotImplementedError`),見
-  `docs/superpowers/plans/2026-07-18-project-scaffold.md`
+- `src/data/`、`src/losses/`、`src/training/train.py`(僅 YOLO11 +
+  class_balanced 組合)已經是真正可運作的實作。`src/training/train.py`
+  尚未支援 RT-DETR 或 focal loss;`src/inference/`、`src/evaluation/`
+  仍是空殼。見 `docs/superpowers/plans/` 底下依日期排序的計畫檔案
+- YOLO11 的長尾權重靠 override
+  `ultralytics.models.yolo.detect.DetectionTrainer.compute_class_weights`
+  接進去,且必須把 `cls_pw` 設成非 0,否則 Ultralytics 內建的早退邏輯會整個
+  跳過 class weight 計算(`configs/train/longtail_lossreweight.yaml` 的
+  `long_tail.enabled: true` 會觸發這個路徑,不用手動設定 `cls_pw`)
+- `model.train(project=...)` 若傳相對路徑,這版 Ultralytics 會自動接到
+  `<runs_dir>/<task>/` 前面(例如變成 `runs/detect/outputs/runs/...`),
+  在 repo 根目錄多生出一個沒被 gitignore 的 `runs/` 資料夾。
+  `src/training/train.py` 已經修正成傳絕對路徑,新增其他呼叫
+  `model.train()` 的地方要記得比照辦理
 
 ## 匯入其他檔案(視需要打開)
 - 完整規格:`SPEC.md`

@@ -19,4 +19,6 @@ def class_balanced_weights(class_counts: Sequence[int], beta: float = 0.999) -> 
 
 def focal_weight(prob: float, gamma: float = 2.0) -> float:
     """Per-sample focal-loss modulating factor (1 - p)^gamma."""
-    raise NotImplementedError
+    if not 0.0 <= prob <= 1.0:
+        raise ValueError(f"prob must be in [0, 1], got {prob}")
+    return (1.0 - prob) ** gamma

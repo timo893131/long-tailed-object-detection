@@ -1,0 +1,8 @@
+# Baseline training config: no long-tail handling, plain Ultralytics loss.
+name: baseline
+data: ../data/dataset.yaml
+model: ../models/yolo11.yaml
+epochs: 100
+batch: 16
+long_tail:
+  enabled: false

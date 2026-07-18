@@ -1,0 +1,9 @@
+# Model selection config consumed by src/training/train.py (not yet implemented).
+family: yolo11
+scale: n # n | s | m | l | x — trade off speed vs accuracy vs VRAM
+pretrained:
+  true # true  -> start from Ultralytics COCO-pretrained checkpoint (yolo11n.pt)
+  # false -> initialize from architecture only (yolo11n.yaml), train from scratch
+weights_pretrained: yolo11n.pt
+weights_scratch: yolo11n.yaml
+input_size: 960

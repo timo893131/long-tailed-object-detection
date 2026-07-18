@@ -1,0 +1,33 @@
+# Dataset (large binary data, not versioned — see SPEC.md §1.1)
+/data/
+
+# Training outputs (generated, not versioned; keep empty dirs via .gitkeep)
+/outputs/**
+!/outputs/**/
+!/outputs/**/.gitkeep
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+.ipynb_checkpoints/
+*.pt
+*.pth
+*.onnx
+
+# Environments
+.venv/
+venv/
+env/
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
+
+# Experiment tracking
+wandb/
+
+# Local (non-shared) Claude settings
+.claude/settings.local.json

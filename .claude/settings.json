@@ -1,0 +1,28 @@
+{
+  "//": "這是團隊共用的 hooks 設定範例,可直接 commit 進版控。個人化、不想分享的設定請放 .claude/settings.local.json(通常會被 gitignore)。",
+
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/protect-files.sh"
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "matcher": "idle_prompt",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo 'Claude Code 正在等待你的下一步指示'"
+          }
+        ]
+      }
+    ]
+  }
+}

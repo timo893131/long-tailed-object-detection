@@ -1,0 +1,12 @@
+# Ultralytics-style dataset definition.
+# `path` is relative to this file's directory (configs/data/).
+path: ../../data/content/dataset # dataset root
+train: images/train # 855 images
+val: images/val # 95 images
+test: # Kaggle test set (550 images) — not present locally, see SPEC.md §1.1
+
+names:
+  0: car
+  1: hov
+  2: person
+  3: motorcycle

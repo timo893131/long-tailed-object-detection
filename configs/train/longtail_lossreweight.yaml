@@ -1,0 +1,10 @@
+# Long-tail config: class-balanced / focal loss re-weighting enabled.
+name: longtail_lossreweight
+data: ../data/dataset.yaml
+model: ../models/yolo11.yaml
+epochs: 100
+batch: 16
+long_tail:
+  enabled: true
+  strategy: class_balanced # class_balanced | focal
+  beta: 0.999 # class-balanced re-weighting hyperparameter (Cui et al., 2019)

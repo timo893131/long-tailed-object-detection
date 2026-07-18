@@ -1,0 +1,109 @@
+# CLAUDE.md
+
+> 這是給 Claude Code 的專案記憶檔。每個 session 開始時都會被完整載入,
+> 請保持在 200 行以內、只寫「每次都要用到」的事,其餘放到 `.claude/rules/`
+> (依檔案類型/路徑載入)或 `.claude/skills/`(依需求才載入)。
+
+## 專案概述
+- 專案名稱:Long-Tailed Object Detection(空拍影像長尾物件偵測)
+- 一句話說明這是做什麼的:用 Ultralytics(YOLO11 / RT-DETR)針對長尾分布的
+  4 類空拍物件(car/hov/person/motorcycle)做偵測與長尾優化實驗
+- 主要使用者 / 商業目標:個人研究/學習專案,任務方向參考 NTU CVPDL 課程 HW2
+  投影片,但**不實際送出 Kaggle 作業**,不受該投影片的比賽規則約束
+  (詳見 `SPEC.md` 第 1.2 節)
+- 技術棧:Python 3.10+ / PyTorch 2.8+ / Ultralytics(YOLO11 + RT-DETR)/
+  OpenCV / pandas / matplotlib
+
+## 開發環境
+- 執行環境需求:建議另建 conda 環境 `ltod`(勿沿用既有的 `clip_env`,
+  避免依賴衝突);本機 GPU 為 RTX 5090(32GB VRAM)
+- 安裝依賴:`conda create -n ltod python=3.10 -y && conda activate ltod &&
+  pip install -r requirements.txt`
+- 啟動開發伺服器:不適用(這是離線訓練專案,無 server)
+- 必要的環境變數:目前無(若之後接 wandb/kaggle API,金鑰一律走 `.env`,
+  不可寫進程式碼或 config)
+
+## 常用指令(Claude 猜不到的才寫)
+> 訓練/推論/評估邏輯尚未實作(見「專案特有的坑」)。以下是**預期**的呼叫方式,
+> 實作完成前不保證能執行:
+- 訓練(尚未實作):`python -m src.training.train --config configs/train/baseline.yaml`
+- 推論/產生 submission(尚未實作):`python -m src.inference.predict --weights <ckpt> --images <dir>`
+- 資料集統計(尚未實作):`python -m src.data.class_stats`
+
+## 程式風格(只寫「跟預設不同」的規則)
+- 語言/框架慣例:訓練/推論 CLI 一律用 `argparse` + `configs/*.yaml`
+  驅動,不要把超參數寫死在程式碼裡
+- 命名慣例:config 檔案名對應其用途(如 `longtail_lossreweight.yaml`),
+  不要用 `config1.yaml` 這種名字
+- 禁止事項:不要新增第三方套件,除非先詢問;不要在 `src/` 模組裡直接寫死
+  `data/` 底下的絕對路徑,一律透過 `configs/data/dataset.yaml` 傳入
+
+## 架構原則(Architecture)
+- 分層邊界:`src/data`(資料/統計)→ `src/losses`(長尾 loss)→
+  `src/training`(訓練迴圈,消費前兩者)→ `src/inference` / `src/evaluation`
+  (消費訓練產出的 checkpoint);後面的層可以 import 前面的層,反過來不行
+- Config-driven:模型選擇(YOLO11/RT-DETR、是否用預訓練權重)與長尾策略
+  (是否開啟、哪種 strategy)都透過 `configs/` 下的 YAML 切換,不要寫成
+  程式碼裡的 if/else 硬編碼
+- 新增功能前,若牽涉多個模組或不熟悉的程式,先進入 plan mode 探索、
+  列計畫、經我確認後再實作
+
+## 工作流程(Workflow)
+1. **Explore**:先讀相關程式碼、理解現況,不要邊讀邊改
+2. **Plan**:跨多檔案的變更先產出計畫,把規格寫到 `SPEC.md`
+3. **Implement**:照計畫實作,遇到計畫外的狀況主動回報
+4. **Verify**:每個任務完成前提供可驗證證據——例如
+   `python -c "import src.training.train"` 語法檢查、
+   小樣本 dry-run、或實際訓練/驗證輸出,而不是「看起來做完了」
+5. **Review**:重大變更完成後,用全新 context 的 subagent 做對照計畫的
+   adversarial review
+6. **Commit**:通過驗證後才 commit,訊息需清楚描述「為什麼」而不只是「做了什麼」
+
+## 測試策略
+- 測試框架:pytest(尚未建立 `tests/`,之後隨第一個實際邏輯 PR 一起加)
+- 新功能必須有對應測試,涵蓋:正常情境 / 邊界情境(如空標註檔、
+  class 完全缺席的 batch)/ 錯誤處理(缺 label 檔、格式錯誤)
+- 修 bug 時:先寫一個會重現問題的失敗測試,再修,修完確認測試轉綠
+
+## Git / PR 慣例
+- Branch 命名:`feature/xxx`、`fix/xxx`、`chore/xxx`
+- Commit message 格式:Conventional Commits(`feat:` / `fix:` / `refactor:` /
+  `test:` / `docs:` / `chore:`)
+- PR 前必跑:目前無 CI,至少手動跑過相關模組的 import/dry-run 驗證
+- 絕不直接 push 到 `main` / `master`
+
+## 安全基準線(所有情境都適用,不是只有 security-reviewer 才管)
+- 絕不把密鑰、token、密碼寫進程式碼或 log(例如未來的 wandb API key、
+  Kaggle API token)
+- `data/` 底下的資料集不進版控(見 `.gitignore`),避免意外把大型二進位
+  檔案 commit 進 repo
+- 修改 `.env`、`.git/`、CI/CD 設定前先跟我確認
+
+## 何時該找誰(對應 `.claude/agents/` 的職位型 subagent)
+| 情境 | 使用 |
+| --- | --- |
+| 模型/訓練架構設計決策 | `architect` subagent |
+| 資料前處理、模型/訓練迴圈、long-tail loss 實作 | `ml-engineer` subagent |
+| 寫完程式碼後檢查 | `code-reviewer` subagent(建議主動使用) |
+| 安全性檢查(如金鑰/敏感資料處理) | `security-reviewer` subagent |
+| 除錯(訓練不收斂、loss NaN 等) | `debugger` subagent |
+| 測試補強 | `test-engineer` subagent |
+| 環境/重現腳本、conda env 設定 | `devops-engineer` subagent |
+| Report / README / changelog | `technical-writer` subagent |
+
+## 專案特有的坑(gotchas)
+- **投影片規則僅供任務方向參考,非本專案的硬性約束**:
+  `HW2-Long-Tailed_Object_Detection_slides (1).pdf` 裡「禁止預訓練權重」
+  「VRAM ≤ 12GB」「Kaggle 比賽規則/deadline」等規定**不適用於本專案**
+  (本專案不會實際送出 Kaggle 作業)。任務定義、資料集、mAP50:95 評估方式
+  仍照投影片方向走。詳見 `SPEC.md` 第 1.2 節,未來若忘記這點,先讀那一節
+- `data/archive.zip`(3.5GB)只包含 train/val(950 張),**不含 Kaggle
+  測試集**(550 張);測試集本機目前沒有
+- 資料集長尾比例:car : hov ≈ 17.3 : 1(car 23275、motorcycle 5348、
+  person 3363、hov 1345),做長尾策略調參時以此為基準
+- `src/` 下所有模組目前是空殼(`NotImplementedError`),見
+  `docs/superpowers/plans/2026-07-18-project-scaffold.md`
+
+## 匯入其他檔案(視需要打開)
+- 完整規格:`SPEC.md`
+- Claude Code 範本說明:`README-使用指南.md`

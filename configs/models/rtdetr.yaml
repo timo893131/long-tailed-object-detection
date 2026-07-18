@@ -1,0 +1,7 @@
+# Model selection config consumed by src/training/train.py (not yet implemented).
+family: rtdetr
+scale: l # l | x
+pretrained: true
+weights_pretrained: rtdetr-l.pt
+weights_scratch: rtdetr-l.yaml
+input_size: 640

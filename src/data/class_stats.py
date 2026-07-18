@@ -10,7 +10,28 @@ from pathlib import Path
 
 def count_objects_per_class(labels_dir: Path) -> dict[int, int]:
     """Count objects per class id across all YOLO-format .txt label files in labels_dir."""
-    raise NotImplementedError
+    counts: dict[int, int] = {}
+    if not labels_dir.is_dir():
+        return counts
+
+    for label_file in sorted(labels_dir.glob("*.txt")):
+        for line_no, line in enumerate(label_file.read_text().splitlines(), start=1):
+            if not line.strip():
+                continue
+            fields = line.split()
+            if len(fields) != 5:
+                raise ValueError(
+                    f"{label_file}: line {line_no} has {len(fields)} fields, expected 5: {line!r}"
+                )
+            try:
+                class_id = int(fields[0])
+            except ValueError as exc:
+                raise ValueError(
+                    f"{label_file}: line {line_no} has a non-integer class id: {line!r}"
+                ) from exc
+            counts[class_id] = counts.get(class_id, 0) + 1
+
+    return counts
 
 
 def class_weights_from_counts(counts: dict[int, int], beta: float = 0.999) -> dict[int, float]:

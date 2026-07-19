@@ -77,6 +77,18 @@ def validate_long_tail_support(model_config: dict, long_tail: dict) -> None:
         )
 
 
+def should_disable_amp(model_config: dict) -> bool:
+    """Return True if AMP (mixed precision) must be disabled for this family.
+
+    RT-DETR's deformable attention (grid_sample) triggers
+    `CUBLAS_STATUS_INTERNAL_ERROR` during the FP16 backward pass on this
+    machine's RTX 5090 (confirmed by reproducing the crash twice, then
+    reproducing a clean run with amp=False using the same weights/data).
+    YOLO11/YOLO26 train fine with AMP on the same hardware.
+    """
+    return model_config["family"] == "rtdetr"
+
+
 def build_long_tail_trainer(beta: float) -> type:
     """Return a DetectionTrainer subclass whose compute_class_weights uses class_balanced_weights(beta=beta)."""
 
@@ -112,6 +124,9 @@ def main() -> None:
         "project": str(Path("outputs/runs").resolve()),
         "name": config["name"],
     }
+
+    if should_disable_amp(model_config):
+        train_kwargs["amp"] = False
 
     if long_tail.get("enabled") and long_tail.get("strategy") == "class_balanced":
         train_kwargs["trainer"] = build_long_tail_trainer(beta=long_tail["beta"])

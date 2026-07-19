@@ -12,6 +12,7 @@ from src.training.train import (
     resolve_dataset_root,
     resolve_model_class,
     resolve_weights,
+    should_disable_amp,
     validate_long_tail_support,
 )
 
@@ -158,3 +159,14 @@ class TestValidateLongTailSupport:
 
     def test_rtdetr_with_no_long_tail_key_does_not_raise(self):
         validate_long_tail_support({"family": "rtdetr"}, {})
+
+
+class TestShouldDisableAmp:
+    def test_rtdetr_returns_true(self):
+        assert should_disable_amp({"family": "rtdetr"}) is True
+
+    def test_yolo11_returns_false(self):
+        assert should_disable_amp({"family": "yolo11"}) is False
+
+    def test_yolo26_returns_false(self):
+        assert should_disable_amp({"family": "yolo26"}) is False

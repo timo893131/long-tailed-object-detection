@@ -55,19 +55,17 @@ class TestBuildAnalysisPrompt:
 
 
 class TestGenerateResultAnalysis:
-    def test_calls_claude_and_extracts_text(self):
-        fake_text_block = MagicMock()
-        fake_text_block.type = "text"
-        fake_text_block.text = "## Result Analysis\n\nThe long-tail model improves..."
-        fake_response = MagicMock()
-        fake_response.content = [fake_text_block]
+    def test_calls_gemini_and_extracts_text(self):
+        fake_interaction = MagicMock()
+        fake_interaction.output_text = "## Result Analysis\n\nThe long-tail model improves..."
         fake_client = MagicMock()
-        fake_client.messages.create.return_value = fake_response
+        fake_client.interactions.create.return_value = fake_interaction
 
         result = generate_result_analysis(SAMPLE_METRICS, client=fake_client)
 
         assert result == "## Result Analysis\n\nThe long-tail model improves..."
-        fake_client.messages.create.assert_called_once()
-        call_kwargs = fake_client.messages.create.call_args.kwargs
-        assert call_kwargs["model"] == "claude-opus-4-8"
-        assert call_kwargs["thinking"] == {"type": "adaptive"}
+        fake_client.interactions.create.assert_called_once()
+        call_kwargs = fake_client.interactions.create.call_args.kwargs
+        assert call_kwargs["model"] == "gemini-3.5-flash"
+        assert "system_instruction" in call_kwargs
+        assert "input" in call_kwargs

@@ -1,8 +1,14 @@
-"""Generate the report's Result Analysis section from quantitative metrics via Claude.
+"""Generate the report's Result Analysis section from quantitative metrics via Gemini.
 
 Ties the baseline-vs-long-tail comparison (per-class mAP, class-balanced weights)
 to natural-language analysis text that goes straight into
 reports/report_template.md's Result Analysis section.
+
+Uses Google's Gemini API (free tier available, no billing required) via the
+Interactions API (client.interactions.create) in the google-genai SDK --
+verified against the current SDK docs/README rather than assumed from
+possibly-stale training knowledge, since the SDK moved from the older
+generate_content() method to this interactions-based one.
 
 Usage:
     python -m src.analysis.report_generator --metrics path/to/metrics.json
@@ -12,9 +18,9 @@ import argparse
 import json
 from pathlib import Path
 
-import anthropic
+from google import genai
 
-MODEL = "claude-opus-4-8"
+MODEL = "gemini-3.5-flash"
 
 SYSTEM_PROMPT = (
     "You are a computer vision research assistant helping write the 'Result Analysis' "
@@ -28,7 +34,7 @@ SYSTEM_PROMPT = (
 
 
 def build_analysis_prompt(metrics: dict) -> str:
-    """Render the metrics dict into the user-message text sent to Claude."""
+    """Render the metrics dict into the user-message text sent to Gemini."""
     class_names = metrics["class_names"]
     class_counts = metrics["class_counts"]
     baseline = metrics["baseline"]
@@ -65,21 +71,19 @@ def build_analysis_prompt(metrics: dict) -> str:
     return "\n".join(lines)
 
 
-def generate_result_analysis(metrics: dict, client: "anthropic.Anthropic | None" = None) -> str:
-    """Call Claude to turn `metrics` into report-ready Result Analysis markdown."""
-    client = client or anthropic.Anthropic()
-    response = client.messages.create(
+def generate_result_analysis(metrics: dict, client: "genai.Client | None" = None) -> str:
+    """Call Gemini to turn `metrics` into report-ready Result Analysis markdown."""
+    client = client or genai.Client()
+    interaction = client.interactions.create(
         model=MODEL,
-        max_tokens=4096,
-        system=SYSTEM_PROMPT,
-        thinking={"type": "adaptive"},
-        messages=[{"role": "user", "content": build_analysis_prompt(metrics)}],
+        system_instruction=SYSTEM_PROMPT,
+        input=build_analysis_prompt(metrics),
     )
-    return next(block.text for block in response.content if block.type == "text")
+    return interaction.output_text
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Generate the report's Result Analysis section via Claude.")
+    parser = argparse.ArgumentParser(description="Generate the report's Result Analysis section via Gemini.")
     parser.add_argument("--metrics", type=Path, required=True, help="Path to a JSON file matching the metrics schema.")
     parser.add_argument("--out", type=Path, default=Path("reports/result_analysis.md"))
     return parser.parse_args()

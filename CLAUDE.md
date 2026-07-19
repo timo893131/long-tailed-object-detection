@@ -28,12 +28,17 @@
 > 一律要用 `ltod` conda 環境的 Python(`/home/m11102129/.conda/envs/ltod/bin/python3`),
 > 不能用目前 shell 預設的 `clip_env`(沒有裝 ultralytics)。
 - 跑全部測試:`/home/m11102129/.conda/envs/ltod/bin/python3 -m pytest tests/ -v`
-- 訓練(YOLO11 + class_balanced,已用 dry-run 驗證可跑):
-  `/home/m11102129/.conda/envs/ltod/bin/python3 -m src.training.train --config configs/train/longtail_lossreweight.yaml`
-- 訓練(baseline,無長尾處理):
-  `/home/m11102129/.conda/envs/ltod/bin/python3 -m src.training.train --config configs/train/baseline.yaml`
+- 訓練(YOLO 系列 + class_balanced 長尾加權,已驗證可跑):
+  `/home/m11102129/.conda/envs/ltod/bin/python3 -m src.training.train --config configs/train/longtail_yolo26s.yaml`
+  (同樣模式的 config 還有 `longtail_lossreweight.yaml`[YOLO11n]、`longtail_yolo26m.yaml`)
+- 訓練(baseline,無長尾處理):`.../train --config configs/train/baseline_yolo26s.yaml`
+  (YOLO11n 版是 `baseline.yaml`)
+- 訓練(RT-DETR,目前只有 baseline,長尾未實作會直接拋錯):
+  `.../train --config configs/train/baseline_rtdetr.yaml`
 - 推論/產生 submission(尚未實作):`python -m src.inference.predict --weights <ckpt> --images <dir>`
 - 資料集統計:`/home/m11102129/.conda/envs/ltod/bin/python3 -c "from pathlib import Path; from src.data.class_stats import count_objects_per_class; print(count_objects_per_class(Path('data/content/dataset/labels/train')))"`
+- 用 Claude 產生 report 的 Result Analysis 段落(需要 `ANTHROPIC_API_KEY`,
+  目前本機沒設):`.../python3 -m src.analysis.report_generator --metrics <path.json>`
 
 ## 程式風格(只寫「跟預設不同」的規則)
 - 語言/框架慣例:訓練/推論 CLI 一律用 `argparse` + `configs/*.yaml`
@@ -106,20 +111,31 @@
   測試集**(550 張);測試集本機目前沒有
 - 資料集長尾比例:car : hov ≈ 17.3 : 1(car 23275、motorcycle 5348、
   person 3363、hov 1345),做長尾策略調參時以此為基準
-- `src/data/`、`src/losses/`、`src/training/train.py`(僅 YOLO11 +
-  class_balanced 組合)已經是真正可運作的實作。`src/training/train.py`
-  尚未支援 RT-DETR 或 focal loss;`src/inference/`、`src/evaluation/`
-  仍是空殼。見 `docs/superpowers/plans/` 底下依日期排序的計畫檔案
-- YOLO11 的長尾權重靠 override
+- `src/data/`、`src/losses/`、`src/training/train.py`、
+  `src/analysis/report_generator.py` 已經是真正可運作的實作;
+  `src/inference/`、`src/evaluation/` 仍是空殼。見
+  `docs/superpowers/plans/` 底下依日期排序的計畫檔案
+- YOLO11/YOLO26 的長尾權重靠 override
   `ultralytics.models.yolo.detect.DetectionTrainer.compute_class_weights`
   接進去,且必須把 `cls_pw` 設成非 0,否則 Ultralytics 內建的早退邏輯會整個
-  跳過 class weight 計算(`configs/train/longtail_lossreweight.yaml` 的
-  `long_tail.enabled: true` 會觸發這個路徑,不用手動設定 `cls_pw`)
+  跳過 class weight 計算(`long_tail.enabled: true` 的 config 會觸發這個
+  路徑,不用手動設定 `cls_pw`)。**RT-DETR 還不支援長尾**——
+  `RTDETRDetectionModel.init_criterion()` 寫死用 `RTDETRDetectionLoss`,
+  不讀 `model.class_weights`,對 RT-DETR 開 `long_tail.enabled: true` 會被
+  `validate_long_tail_support()` 直接拋 `NotImplementedError`
+- **RT-DETR 在這台機器(RTX 5090)必須關掉 AMP**,否則 backward pass 會
+  穩定重現 `CUBLAS_STATUS_INTERNAL_ERROR`(RT-DETR 的 deformable
+  attention/`grid_sample` 在 FP16 不穩定)。`should_disable_amp()` 已經
+  依 `family` 自動處理,YOLO 系列不受影響
 - `model.train(project=...)` 若傳相對路徑,這版 Ultralytics 會自動接到
   `<runs_dir>/<task>/` 前面(例如變成 `runs/detect/outputs/runs/...`),
   在 repo 根目錄多生出一個沒被 gitignore 的 `runs/` 資料夾。
   `src/training/train.py` 已經修正成傳絕對路徑,新增其他呼叫
   `model.train()` 的地方要記得比照辦理
+- 目前所有訓練實驗結果(YOLO11n/YOLO26s/YOLO26m/RT-DETR,加不加長尾)的
+  完整對照表跟結論在 `reports/experiment_log.md`。目前最好的結果是
+  RT-DETR baseline 的 mAP50-95 = 28.0%,加大模型/拉長訓練/TTA 都已經
+  試過沒有明顯幫助,看起來是 855 張訓練圖規模下的天花板
 
 ## 匯入其他檔案(視需要打開)
 - 完整規格:`SPEC.md`

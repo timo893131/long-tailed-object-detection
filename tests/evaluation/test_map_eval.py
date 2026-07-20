@@ -1,8 +1,16 @@
 """Tests for src.evaluation.map_eval."""
 
 import pytest
+from PIL import Image
 
-from src.evaluation.map_eval import compute_average_precision, compute_iou
+from src.evaluation.map_eval import (
+    compute_average_precision,
+    compute_iou,
+    compute_map_50_95,
+    evaluate,
+    parse_ground_truth_dir,
+    parse_predictions_csv,
+)
 
 
 class TestComputeIou:
@@ -86,3 +94,116 @@ class TestComputeAveragePrecision:
 
         with pytest.raises(ValueError):
             compute_average_precision(detections, [], iou_threshold=0.5)
+
+
+class TestComputeMap5095:
+    def test_perfect_matches_give_ap_one_at_all_thresholds(self):
+        detections = [
+            {"image_id": 1, "class_id": 0, "confidence": 0.9, "box": (0.0, 0.0, 10.0, 10.0)},
+        ]
+        ground_truths = [
+            {"image_id": 1, "class_id": 0, "box": (0.0, 0.0, 10.0, 10.0)},
+        ]
+
+        ap = compute_map_50_95(detections, ground_truths, class_id=0)
+
+        assert ap == pytest.approx(1.0)
+
+    def test_filters_to_requested_class_only(self):
+        detections = [
+            {"image_id": 1, "class_id": 0, "confidence": 0.9, "box": (0.0, 0.0, 10.0, 10.0)},
+        ]
+        ground_truths = [
+            {"image_id": 1, "class_id": 0, "box": (0.0, 0.0, 10.0, 10.0)},
+            {"image_id": 1, "class_id": 1, "box": (50.0, 50.0, 10.0, 10.0)},
+        ]
+
+        ap = compute_map_50_95(detections, ground_truths, class_id=0)
+
+        assert ap == pytest.approx(1.0)
+
+
+class TestParsePredictionsCsv:
+    def test_parses_multiple_detections_per_row(self, tmp_path):
+        csv_path = tmp_path / "submission.csv"
+        csv_path.write_text(
+            "Image_ID,PredictionString\n"
+            "1,0.900000 10.00 20.00 30.00 40.00 0 0.500000 1.00 2.00 3.00 4.00 2\n"
+        )
+
+        result = parse_predictions_csv(csv_path)
+
+        assert result == [
+            {"image_id": 1, "class_id": 0, "confidence": 0.9, "box": (10.0, 20.0, 30.0, 40.0)},
+            {"image_id": 1, "class_id": 2, "confidence": 0.5, "box": (1.0, 2.0, 3.0, 4.0)},
+        ]
+
+    def test_empty_prediction_string_gives_no_detections(self, tmp_path):
+        csv_path = tmp_path / "submission.csv"
+        csv_path.write_text("Image_ID,PredictionString\n1,\n")
+
+        result = parse_predictions_csv(csv_path)
+
+        assert result == []
+
+
+class TestParseGroundTruthDir:
+    def test_converts_normalized_labels_to_pixel_boxes(self, tmp_path):
+        images_dir = tmp_path / "images"
+        labels_dir = tmp_path / "labels"
+        images_dir.mkdir()
+        labels_dir.mkdir()
+
+        Image.new("RGB", (100, 200)).save(images_dir / "img0001.png")
+        (labels_dir / "img0001.txt").write_text("0 0.5 0.5 0.2 0.1\n")
+
+        result = parse_ground_truth_dir(labels_dir, images_dir)
+
+        assert result == [{"image_id": 1, "class_id": 0, "box": (40.0, 90.0, 20.0, 20.0)}]
+
+    def test_assigns_sequential_ids_matching_sorted_filename_order(self, tmp_path):
+        images_dir = tmp_path / "images"
+        labels_dir = tmp_path / "labels"
+        images_dir.mkdir()
+        labels_dir.mkdir()
+        for name in ["img0002", "img0001"]:
+            Image.new("RGB", (10, 10)).save(images_dir / f"{name}.png")
+            (labels_dir / f"{name}.txt").write_text("1 0.5 0.5 0.2 0.2\n")
+
+        result = parse_ground_truth_dir(labels_dir, images_dir)
+
+        img0001_entry = next(r for r in result if r["image_id"] == 1)
+        assert img0001_entry["class_id"] == 1
+        assert {r["image_id"] for r in result} == {1, 2}
+
+
+class TestEvaluate:
+    def _make_dataset(self, tmp_path):
+        images_dir = tmp_path / "images"
+        labels_dir = tmp_path / "labels"
+        images_dir.mkdir()
+        labels_dir.mkdir()
+        Image.new("RGB", (100, 100)).save(images_dir / "img0001.png")
+        # class 0 (car) only, at pixel box (40, 40, 20, 20) -> normalized cx=0.5,cy=0.5,w=0.2,h=0.2
+        (labels_dir / "img0001.txt").write_text("0 0.5 0.5 0.2 0.2\n")
+        return images_dir, labels_dir
+
+    def test_perfect_prediction_gives_map_one_for_present_class(self, tmp_path):
+        images_dir, labels_dir = self._make_dataset(tmp_path)
+        predictions_path = tmp_path / "submission.csv"
+        predictions_path.write_text("Image_ID,PredictionString\n1,0.900000 40.00 40.00 20.00 20.00 0\n")
+
+        result = evaluate(predictions_path, labels_dir, images_dir)
+
+        assert result["mAP50:95"] == pytest.approx(1.0)
+        assert result["AP_car"] == pytest.approx(1.0)
+
+    def test_skips_class_with_no_ground_truth_present(self, tmp_path):
+        images_dir, labels_dir = self._make_dataset(tmp_path)
+        predictions_path = tmp_path / "submission.csv"
+        predictions_path.write_text("Image_ID,PredictionString\n1,0.900000 40.00 40.00 20.00 20.00 0\n")
+
+        result = evaluate(predictions_path, labels_dir, images_dir)
+
+        assert "AP_car" in result
+        assert "AP_hov" not in result

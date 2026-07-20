@@ -14,6 +14,11 @@ against raw ground-truth label files -- decoupled from re-running a model.
 import itertools
 from pathlib import Path
 
+from PIL import Image
+
+_IOU_THRESHOLDS = [0.5 + 0.05 * i for i in range(10)]
+_CLASS_NAMES = {0: "car", 1: "hov", 2: "person", 3: "motorcycle"}
+
 
 def compute_iou(box_a: tuple[float, float, float, float], box_b: tuple[float, float, float, float]) -> float:
     """IoU between two (left, top, width, height) boxes."""
@@ -93,6 +98,90 @@ def compute_average_precision(
     return ap
 
 
-def evaluate(predictions_path: Path, ground_truth_dir: Path) -> dict[str, float]:
-    """Return {'mAP50:95': ..., 'AP_car': ..., 'AP_hov': ..., 'AP_person': ..., 'AP_motorcycle': ...}."""
-    raise NotImplementedError
+def compute_map_50_95(detections: list[dict], ground_truths: list[dict], class_id: int) -> float:
+    """Average precision for one class, averaged over IoU thresholds 0.50:0.05:0.95."""
+    class_detections = [d for d in detections if d["class_id"] == class_id]
+    class_ground_truths = [g for g in ground_truths if g["class_id"] == class_id]
+    aps = [
+        compute_average_precision(class_detections, class_ground_truths, threshold)
+        for threshold in _IOU_THRESHOLDS
+    ]
+    return sum(aps) / len(aps)
+
+
+def parse_predictions_csv(predictions_path: Path) -> list[dict]:
+    """Parse a src/inference/predict.py-format submission CSV into a flat detection list."""
+    detections = []
+    lines = predictions_path.read_text().splitlines()
+    for line in lines[1:]:  # skip header
+        image_id_str, _, prediction_string = line.partition(",")
+        if not prediction_string:
+            continue
+        image_id = int(image_id_str)
+        fields = prediction_string.split()
+        for i in range(0, len(fields), 6):
+            conf, left, top, width, height, class_id = fields[i : i + 6]
+            detections.append(
+                {
+                    "image_id": image_id,
+                    "class_id": int(class_id),
+                    "confidence": float(conf),
+                    "box": (float(left), float(top), float(width), float(height)),
+                }
+            )
+    return detections
+
+
+def parse_ground_truth_dir(ground_truth_dir: Path, images_dir: Path) -> list[dict]:
+    """Read YOLO-format normalized labels and convert to pixel-space ground truth boxes.
+
+    Assigns image_id by sorting label filenames the same way
+    src.inference.predict.assign_image_ids sorts image filenames, so IDs
+    line up between a predictions CSV and this function's output as long as
+    both directories cover the same image set.
+    """
+    label_paths = sorted(ground_truth_dir.glob("*.txt"), key=lambda p: p.name)
+    ground_truths = []
+    for image_id, label_path in enumerate(label_paths, start=1):
+        image_path = images_dir / f"{label_path.stem}.png"
+        with Image.open(image_path) as img:
+            width, height = img.size
+        for line in label_path.read_text().splitlines():
+            if not line.strip():
+                continue
+            class_id, cx, cy, w, h = line.split()
+            cx, cy, w, h = float(cx) * width, float(cy) * height, float(w) * width, float(h) * height
+            box = (cx - w / 2, cy - h / 2, w, h)
+            ground_truths.append({"image_id": image_id, "class_id": int(class_id), "box": box})
+    return ground_truths
+
+
+def evaluate(predictions_path: Path, ground_truth_dir: Path, images_dir: Path) -> dict[str, float]:
+    """Score a submission.csv-format predictions file against YOLO-format ground truth.
+
+    `images_dir` is required (beyond the original 2-arg signature) to
+    convert normalized ground-truth boxes to pixel space, matching
+    predictions which are already denormalized -- discovered while
+    implementing this function; see SPEC/commit history for the original
+    2-arg stub this replaces.
+
+    Classes with no ground truth instances anywhere in `ground_truth_dir`
+    are omitted from the result (and the mAP50:95 average), matching the
+    standard COCO convention, rather than raising.
+    """
+    detections = parse_predictions_csv(predictions_path)
+    ground_truths = parse_ground_truth_dir(ground_truth_dir, images_dir)
+
+    per_class_ap = {}
+    for class_id, name in _CLASS_NAMES.items():
+        if not any(g["class_id"] == class_id for g in ground_truths):
+            continue
+        per_class_ap[name] = compute_map_50_95(detections, ground_truths, class_id)
+
+    if not per_class_ap:
+        raise ValueError(f"no ground truth for any known class found in {ground_truth_dir}")
+
+    result = {"mAP50:95": sum(per_class_ap.values()) / len(per_class_ap)}
+    for name, ap in per_class_ap.items():
+        result[f"AP_{name}"] = ap
+    return result

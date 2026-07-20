@@ -35,10 +35,15 @@
   (YOLO11n 版是 `baseline.yaml`)
 - 訓練(RT-DETR,目前只有 baseline,長尾未實作會直接拋錯):
   `.../train --config configs/train/baseline_rtdetr.yaml`
-- 推論/產生 submission(尚未實作):`python -m src.inference.predict --weights <ckpt> --images <dir>`
+- 推論/產生 submission CSV:
+  `.../train --weights <ckpt> --model-config configs/models/<家族>.yaml --images <dir>`
+  (`--model-config` 決定載入 `YOLO` 還是 `RTDETR` 類別,跟 `train.py` 共用同一套判斷邏輯)
+- 用真實 predictions CSV + ground truth 算 mAP50:95(從零實作,不靠 Ultralytics):
+  `.../python3 -c "from pathlib import Path; from src.evaluation.map_eval import evaluate; print(evaluate(Path('<submission.csv>'), Path('data/content/dataset/labels/val'), Path('data/content/dataset/images/val')))"`
 - 資料集統計:`/home/m11102129/.conda/envs/ltod/bin/python3 -c "from pathlib import Path; from src.data.class_stats import count_objects_per_class; print(count_objects_per_class(Path('data/content/dataset/labels/train')))"`
-- 用 Claude 產生 report 的 Result Analysis 段落(需要 `ANTHROPIC_API_KEY`,
-  目前本機沒設):`.../python3 -m src.analysis.report_generator --metrics <path.json>`
+- 用 Gemini 產生 report 的 Result Analysis 段落(需要 `GEMINI_API_KEY`,
+  免費額度、不用綁卡,去 aistudio.google.com 申請):
+  `.../python3 -m src.analysis.report_generator --metrics <path.json>`
 
 ## 程式風格(只寫「跟預設不同」的規則)
 - 語言/框架慣例:訓練/推論 CLI 一律用 `argparse` + `configs/*.yaml`
@@ -111,9 +116,12 @@
   測試集**(550 張);測試集本機目前沒有
 - 資料集長尾比例:car : hov ≈ 17.3 : 1(car 23275、motorcycle 5348、
   person 3363、hov 1345),做長尾策略調參時以此為基準
-- `src/data/`、`src/losses/`、`src/training/train.py`、
-  `src/analysis/report_generator.py` 已經是真正可運作的實作;
-  `src/inference/`、`src/evaluation/` 仍是空殼。見
+- `src/` 底下所有模組(`data`、`losses`、`training`、`inference`、
+  `evaluation`、`analysis`)都已經是真正可運作的實作,沒有空殼了。
+  `src/evaluation/map_eval.py` 的 mAP50:95 是從零實作(IoU 配對 + PR
+  envelope 積分),不是包裝 Ultralytics——拿真實 95 張 val 圖驗證過,
+  跟 Ultralytics 官方算出來的數字差在 1pp 以內、排序完全一致(差異來自
+  `predict.py` 預設 conf=0.25 門檻截斷了 PR 曲線,方向合理)。見
   `docs/superpowers/plans/` 底下依日期排序的計畫檔案
 - YOLO11/YOLO26 的長尾權重靠 override
   `ultralytics.models.yolo.detect.DetectionTrainer.compute_class_weights`

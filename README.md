@@ -6,6 +6,80 @@
 
 > 任務方向參考 NTU CVPDL 課程作業，作為個人研究延伸；持續開發中。
 
+## 結果摘要
+
+**3 種架構家族（YOLO11 / YOLO26 / RT-DETR）、6 組完整訓練**，皆為 855 train /
+95 val、100 epochs、Ultralytics 預訓練權重：
+
+| 架構 | 解析度 | 長尾（class-balanced loss） | mAP50 | mAP50-95 |
+| --- | --- | --- | --- | --- |
+| YOLO11n | 960 | 否 | 66.5% | 23.9% |
+| YOLO11n | 960 | 是 | 67.3% | 24.5% |
+| YOLO26s | 1280 | 否 | 74.8% | 27.0% |
+| YOLO26s | 1280 | 是 | 75.2% | 27.7% |
+| YOLO26m | 1280 | 是 | 75.3% | 27.7% |
+| **RT-DETR-l** | 960 | 否 | **77.6%** | **28.0%** |
+
+**Class-balanced loss 在 2 個架構上的效果**（baseline → 長尾）：
+
+| 架構 | mAP50-95 | 最稀有類別 hov 的 mAP50-95 |
+| --- | --- | --- |
+| YOLO11n | 23.9% → 24.5% | 31.7 → 33.7（+2.0pp） |
+| YOLO26s | 27.0% → 27.7%（+0.7pp） | 34.1 → 36.1（+2.0pp） |
+
+> 但書：這些結果來自單次訓練（未做多 seed 重複），整體 mAP 的差距落在
+> 隨機變異可能的範圍內，尚不足以宣稱統計顯著；較站得住腳的是「最稀有類別
+> hov 在兩個獨立架構上都進步 +2.0pp」這個一致的模式。
+>
+> 數字出處：[`reports/experiment_log.md`](reports/experiment_log.md)（第 1、2 節）、
+> [`reports/result_analysis_yolo26s.md`](reports/result_analysis_yolo26s.md)
+> （YOLO26s 的 +0.7pp 與單次訓練的統計但書）。逐類別數字、訓練曲線診斷
+> 見 `experiment_log.md`。
+
+## Quick start
+
+需求：Python 3.10+（建議 conda 環境）。訓練建議使用 NVIDIA GPU；
+單元測試不需要 GPU，也不需要資料集。
+
+```bash
+# 1. 安裝
+conda create -n ltod python=3.10 -y
+conda activate ltod
+pip install -r requirements.txt
+
+# 2. 跑單元測試（不需要資料集 / GPU）
+pytest -q
+# 預期輸出：74 passed
+
+# 3. 跑最小的訓練 config（YOLO11n baseline，無長尾處理）
+#    需要先把資料集放到 data/content/dataset/{images,labels}/{train,val}/
+#    （資料集不進版控，路徑定義在 configs/data/dataset.yaml）
+python -m src.training.train --config configs/train/baseline.yaml
+```
+
+其他常用指令：
+
+```bash
+# 開啟 class-balanced 長尾加權（YOLO26s）
+python -m src.training.train --config configs/train/longtail_yolo26s.yaml
+
+# 推論（產生 submission CSV）
+python -m src.inference.predict \
+  --weights outputs/runs/longtail_yolo26s/weights/best.pt \
+  --model-config configs/models/yolo26s.yaml \
+  --images data/content/dataset/images/val
+
+# 用從零實作的 mAP50:95 評估 predictions CSV
+python -c "
+from pathlib import Path
+from src.evaluation.map_eval import evaluate
+print(evaluate(
+    Path('outputs/submissions/submission.csv'),
+    Path('data/content/dataset/labels/val'),
+    Path('data/content/dataset/images/val'),
+))"
+```
+
 ## 亮點
 
 - **系統性比較 3 種架構家族、6 組完整訓練實驗**，用訓練曲線診斷效能瓶頸
@@ -18,20 +92,6 @@
   attention 與新世代 GPU 混合精度訓練衝突，從重現、定位根因到驗證修復）
 - **整合 LLM（Gemini API）自動生成量化結果的技術分析文字**
 - 全程測試驅動開發，**74 個單元測試**，每個技術決策都有 commit 紀錄可追溯
-
-## 結果
-
-| 架構 | 長尾優化 | mAP50-95 |
-| --- | --- | --- |
-| YOLO11n | 否 | 23.9% |
-| YOLO11n | 是 | 24.5% |
-| YOLO26s | 否 | 27.0% |
-| YOLO26s | 是 | 27.7% |
-| YOLO26m | 是 | 27.7% |
-| **RT-DETR-l** | 否 | **28.0%** |
-
-完整逐類別數字、訓練曲線診斷、老實的統計顯著性但書見
-[`reports/experiment_log.md`](reports/experiment_log.md)。
 
 ## 架構
 
@@ -56,36 +116,6 @@ LLM 分析 (src/analysis/) ── Gemini API 自動生成報告文字
 
 Python 3.10 · PyTorch · Ultralytics（YOLO11 / YOLO26 / RT-DETR）· pytest ·
 Google Gemini API
-
-## 快速開始
-
-```bash
-conda create -n ltod python=3.10 -y
-conda activate ltod
-pip install -r requirements.txt
-
-# 跑全部測試
-pytest tests/ -v
-
-# 訓練
-python -m src.training.train --config configs/train/longtail_yolo26s.yaml
-
-# 推論（產生 submission CSV）
-python -m src.inference.predict \
-  --weights outputs/runs/longtail_yolo26s/weights/best.pt \
-  --model-config configs/models/yolo26s.yaml \
-  --images data/content/dataset/images/val
-
-# 評估
-python -c "
-from pathlib import Path
-from src.evaluation.map_eval import evaluate
-print(evaluate(
-    Path('outputs/submissions/submission.csv'),
-    Path('data/content/dataset/labels/val'),
-    Path('data/content/dataset/images/val'),
-))"
-```
 
 ## 資料集
 
@@ -113,4 +143,5 @@ print(evaluate(
 ## 專案狀態
 
 持續開發中的個人研究專案。完整規格見 [`SPEC.md`](SPEC.md)，開發慣例見
-[`CLAUDE.md`](CLAUDE.md)。
+[`CLAUDE.md`](CLAUDE.md)；本專案使用的 Claude Code 工作流程範本說明見
+[`docs/claude-code-template-guide.md`](docs/claude-code-template-guide.md)。

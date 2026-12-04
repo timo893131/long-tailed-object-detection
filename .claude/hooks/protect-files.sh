@@ -12,9 +12,6 @@ FILE_PATH=$(echo "$INPUT" | jq -r '.tool_input.file_path // empty')
 PROTECTED_PATTERNS=(
   ".env"
   ".env."
-  "package-lock.json"
-  "pnpm-lock.yaml"
-  "yarn.lock"
   ".git/"
   "secrets/"
   "credentials/"

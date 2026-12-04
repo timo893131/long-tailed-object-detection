@@ -1,4 +1,4 @@
-# Model selection config consumed by src/training/train.py (not yet implemented).
+# Model selection config consumed by src/training/train.py.
 family: yolo11
 scale: n # n | s | m | l | x — trade off speed vs accuracy vs VRAM
 pretrained:

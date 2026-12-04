@@ -2,7 +2,7 @@
 
 Ties the baseline-vs-long-tail comparison (per-class mAP, class-balanced weights)
 to natural-language analysis text that goes straight into
-reports/report_template.md's Result Analysis section.
+a report's Result Analysis section (e.g. reports/result_analysis_yolo26s.md).
 
 Uses Google's Gemini API (free tier available, no billing required) via the
 Interactions API (client.interactions.create) in the google-genai SDK --

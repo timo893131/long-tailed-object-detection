@@ -10,13 +10,12 @@
   4 類空拍物件(car/hov/person/motorcycle)做偵測與長尾優化實驗
 - 主要使用者 / 商業目標:個人研究/學習專案,任務方向參考 NTU CVPDL 課程 HW2
   投影片,但**不實際送出 Kaggle 作業**,不受該投影片的比賽規則約束
-  (詳見 `SPEC.md` 第 1.2 節)
+  (見下方「專案特有的坑」第一條)
 - 技術棧:Python 3.10+ / PyTorch 2.8+ / Ultralytics(YOLO11 + RT-DETR)/
   OpenCV / pandas / matplotlib
 
 ## 開發環境
-- 執行環境需求:建議另建 conda 環境 `ltod`(勿沿用既有的 `clip_env`,
-  避免依賴衝突);本機 GPU 為 RTX 5090(32GB VRAM)
+- 執行環境需求:建議另建 conda 環境 `ltod`;本機 GPU 為 RTX 5090(32GB VRAM)
 - 安裝依賴:`conda create -n ltod python=3.10 -y && conda activate ltod &&
   pip install -r requirements.txt`
 - 啟動開發伺服器:不適用(這是離線訓練專案,無 server)
@@ -24,26 +23,25 @@
   不可寫進程式碼或 config)
 
 ## 常用指令(Claude 猜不到的才寫)
-> 從這輪開始,`src/training/train.py` 真的 import `ultralytics`——底下指令
-> 一律要用 `ltod` conda 環境的 Python(`/home/m11102129/.conda/envs/ltod/bin/python3`),
-> 不能用目前 shell 預設的 `clip_env`(沒有裝 ultralytics)。
-- 跑全部測試:`/home/m11102129/.conda/envs/ltod/bin/python3 -m pytest tests/ -v`
+> 底下指令一律在已啟用 `ltod` conda 環境(裝好 `requirements.txt`)的
+> shell 裡執行;其他環境可能沒有裝 ultralytics。
+- 跑全部測試:`python -m pytest tests/ -v`
 - 訓練(YOLO 系列 + class_balanced 長尾加權,已驗證可跑):
-  `/home/m11102129/.conda/envs/ltod/bin/python3 -m src.training.train --config configs/train/longtail_yolo26s.yaml`
+  `python -m src.training.train --config configs/train/longtail_yolo26s.yaml`
   (同樣模式的 config 還有 `longtail_lossreweight.yaml`[YOLO11n]、`longtail_yolo26m.yaml`)
-- 訓練(baseline,無長尾處理):`.../train --config configs/train/baseline_yolo26s.yaml`
+- 訓練(baseline,無長尾處理):`python -m src.training.train --config configs/train/baseline_yolo26s.yaml`
   (YOLO11n 版是 `baseline.yaml`)
 - 訓練(RT-DETR,目前只有 baseline,長尾未實作會直接拋錯):
-  `.../train --config configs/train/baseline_rtdetr.yaml`
+  `python -m src.training.train --config configs/train/baseline_rtdetr.yaml`
 - 推論/產生 submission CSV:
-  `.../train --weights <ckpt> --model-config configs/models/<家族>.yaml --images <dir>`
+  `python -m src.inference.predict --weights <ckpt> --model-config configs/models/<家族>.yaml --images <dir>`
   (`--model-config` 決定載入 `YOLO` 還是 `RTDETR` 類別,跟 `train.py` 共用同一套判斷邏輯)
 - 用真實 predictions CSV + ground truth 算 mAP50:95(從零實作,不靠 Ultralytics):
-  `.../python3 -c "from pathlib import Path; from src.evaluation.map_eval import evaluate; print(evaluate(Path('<submission.csv>'), Path('data/content/dataset/labels/val'), Path('data/content/dataset/images/val')))"`
-- 資料集統計:`/home/m11102129/.conda/envs/ltod/bin/python3 -c "from pathlib import Path; from src.data.class_stats import count_objects_per_class; print(count_objects_per_class(Path('data/content/dataset/labels/train')))"`
+  `python -c "from pathlib import Path; from src.evaluation.map_eval import evaluate; print(evaluate(Path('<submission.csv>'), Path('data/content/dataset/labels/val'), Path('data/content/dataset/images/val')))"`
+- 資料集統計:`python -c "from pathlib import Path; from src.data.class_stats import count_objects_per_class; print(count_objects_per_class(Path('data/content/dataset/labels/train')))"`
 - 用 Gemini 產生 report 的 Result Analysis 段落(需要 `GEMINI_API_KEY`,
   免費額度、不用綁卡,去 aistudio.google.com 申請):
-  `.../python3 -m src.analysis.report_generator --metrics <path.json>`
+  `python -m src.analysis.report_generator --metrics <path.json>`
 
 ## 程式風格(只寫「跟預設不同」的規則)
 - 語言/框架慣例:訓練/推論 CLI 一律用 `argparse` + `configs/*.yaml`
@@ -65,7 +63,8 @@
 
 ## 工作流程(Workflow)
 1. **Explore**:先讀相關程式碼、理解現況,不要邊讀邊改
-2. **Plan**:跨多檔案的變更先產出計畫,把規格寫到 `SPEC.md`
+2. **Plan**:跨多檔案的變更先產出計畫,把該輪規格寫到 `SPEC.md`(完成後可刪,
+   決策紀錄留在 commit message)
 3. **Implement**:照計畫實作,遇到計畫外的狀況主動回報
 4. **Verify**:每個任務完成前提供可驗證證據——例如
    `python -c "import src.training.train"` 語法檢查、
@@ -75,7 +74,7 @@
 6. **Commit**:通過驗證後才 commit,訊息需清楚描述「為什麼」而不只是「做了什麼」
 
 ## 測試策略
-- 測試框架:pytest(尚未建立 `tests/`,之後隨第一個實際邏輯 PR 一起加)
+- 測試框架:pytest(`tests/` 依 `src/` 子模組分資料夾,目前 74 個測試)
 - 新功能必須有對應測試,涵蓋:正常情境 / 邊界情境(如空標註檔、
   class 完全缺席的 batch)/ 錯誤處理(缺 label 檔、格式錯誤)
 - 修 bug 時:先寫一個會重現問題的失敗測試,再修,修完確認測試轉綠
@@ -103,15 +102,14 @@
 | 安全性檢查(如金鑰/敏感資料處理) | `security-reviewer` subagent |
 | 除錯(訓練不收斂、loss NaN 等) | `debugger` subagent |
 | 測試補強 | `test-engineer` subagent |
-| 環境/重現腳本、conda env 設定 | `devops-engineer` subagent |
 | Report / README / changelog | `technical-writer` subagent |
 
 ## 專案特有的坑(gotchas)
 - **投影片規則僅供任務方向參考,非本專案的硬性約束**:
-  `HW2-Long-Tailed_Object_Detection_slides (1).pdf` 裡「禁止預訓練權重」
+  課程投影片(版權屬課程,不放進 repo)裡「禁止預訓練權重」
   「VRAM ≤ 12GB」「Kaggle 比賽規則/deadline」等規定**不適用於本專案**
   (本專案不會實際送出 Kaggle 作業)。任務定義、資料集、mAP50:95 評估方式
-  仍照投影片方向走。詳見 `SPEC.md` 第 1.2 節,未來若忘記這點,先讀那一節
+  仍照投影片方向走
 - `data/archive.zip`(3.5GB)只包含 train/val(950 張),**不含 Kaggle
   測試集**(550 張);測試集本機目前沒有
 - 資料集長尾比例:car : hov ≈ 17.3 : 1(car 23275、motorcycle 5348、
@@ -121,8 +119,7 @@
   `src/evaluation/map_eval.py` 的 mAP50:95 是從零實作(IoU 配對 + PR
   envelope 積分),不是包裝 Ultralytics——拿真實 95 張 val 圖驗證過,
   跟 Ultralytics 官方算出來的數字差在 1pp 以內、排序完全一致(差異來自
-  `predict.py` 預設 conf=0.25 門檻截斷了 PR 曲線,方向合理)。見
-  `docs/superpowers/plans/` 底下依日期排序的計畫檔案
+  `predict.py` 預設 conf=0.25 門檻截斷了 PR 曲線,方向合理)
 - YOLO11/YOLO26 的長尾權重靠 override
   `ultralytics.models.yolo.detect.DetectionTrainer.compute_class_weights`
   接進去,且必須把 `cls_pw` 設成非 0,否則 Ultralytics 內建的早退邏輯會整個
@@ -146,5 +143,4 @@
   試過沒有明顯幫助,看起來是 855 張訓練圖規模下的天花板
 
 ## 匯入其他檔案(視需要打開)
-- 完整規格:`SPEC.md`
-- Claude Code 範本說明:`README-使用指南.md`
+- 實驗結果與結論:`reports/experiment_log.md`

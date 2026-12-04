@@ -162,7 +162,7 @@ def evaluate(predictions_path: Path, ground_truth_dir: Path, images_dir: Path) -
     `images_dir` is required (beyond the original 2-arg signature) to
     convert normalized ground-truth boxes to pixel space, matching
     predictions which are already denormalized -- discovered while
-    implementing this function; see SPEC/commit history for the original
+    implementing this function; see commit history for the original
     2-arg stub this replaces.
 
     Classes with no ground truth instances anywhere in `ground_truth_dir`

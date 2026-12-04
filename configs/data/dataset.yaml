@@ -3,7 +3,7 @@
 path: ../../data/content/dataset # dataset root
 train: images/train # 855 images
 val: images/val # 95 images
-test: # Kaggle test set (550 images) — not present locally, see SPEC.md §1.1
+test: # Kaggle test set (550 images) — not included in the local archive
 
 names:
   0: car

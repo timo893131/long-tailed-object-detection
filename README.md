@@ -142,6 +142,6 @@ Google Gemini API
 
 ## 專案狀態
 
-持續開發中的個人研究專案。完整規格見 [`SPEC.md`](SPEC.md)，開發慣例見
-[`CLAUDE.md`](CLAUDE.md)；本專案使用的 Claude Code 工作流程範本說明見
-[`docs/claude-code-template-guide.md`](docs/claude-code-template-guide.md)。
+持續開發中的個人研究專案。完整實驗紀錄見
+[`reports/experiment_log.md`](reports/experiment_log.md)，開發慣例見
+[`CLAUDE.md`](CLAUDE.md)。

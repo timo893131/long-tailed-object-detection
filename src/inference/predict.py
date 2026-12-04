@@ -5,7 +5,7 @@ write a submission CSV in the format:
     1,<conf> <bb_left> <bb_top> <bb_width> <bb_height> <class> ...
 
 Kept for format compatibility with the reference Kaggle competition format
-even though this project does not submit to Kaggle (see SPEC.md §1.2) — it
+even though this project does not submit to Kaggle — it
 doubles as the format for any external evaluation against held-out images.
 
 Usage:

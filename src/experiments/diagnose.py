@@ -1,0 +1,146 @@
+"""Stage-1 diagnosis: where does AP go, and is `person` a small-object or a rare-class problem?
+
+For every seed of a config: size-stratified AP and a TIDE-style error
+breakdown on the held-out test set; then mean ± std across seeds. Box-size
+distributions are computed from labels of the train and test splits. Figures
+are plots only (no dataset imagery), so they can be published.
+
+How the person question is decided (written down before seeing results):
+- If person's AP within the *small* bin is close to the other classes' small-bin
+  AP, and most person boxes are small, the deficit is a size effect.
+- If person stays far below other classes *within the same size bin*, size
+  alone does not explain it, and class-level causes (few/ambiguous samples,
+  confusion) are next.
+- Instance counts alone already argue against "too few samples": hov has fewer
+  instances than person (see the class table) yet much higher AP in earlier runs.
+"""
+
+import json
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+
+from src.evaluation.error_analysis import ERROR_TYPES, error_breakdown  # noqa: E402
+from src.evaluation.map_eval import _CLASS_NAMES, parse_ground_truth_for_images, parse_predictions_csv  # noqa: E402
+from src.evaluation.size_ap import SIZE_BINS, size_distribution, size_stratified_ap  # noqa: E402
+
+_BLUE, _ORANGE, _AQUA, _YELLOW = "#257de0", "#f47230", "#00b894", "#f2a600"
+
+
+def _stat(values):
+    arr = np.array([v for v in values if v is not None and not np.isnan(v)], dtype=float)
+    if len(arr) == 0:
+        return {"mean": None, "std": None, "n": 0}
+    return {"mean": float(arr.mean()), "std": float(arr.std(ddof=1)) if len(arr) > 1 else None, "n": len(arr)}
+
+
+def diagnose_runs(run_dirs: list[Path], test_images: list[Path], train_images: list[Path]) -> dict:
+    """Aggregate per-seed diagnostics for one config; each run needs test_predictions.csv."""
+    test_gts = parse_ground_truth_for_images(test_images)
+    per_seed = []
+    for run_dir in run_dirs:
+        dets = parse_predictions_csv(run_dir / "test_predictions.csv")
+        per_seed.append({
+            "run": run_dir.name,
+            "size_ap": size_stratified_ap(dets, test_gts, _CLASS_NAMES),
+            "errors": error_breakdown(dets, test_gts, _CLASS_NAMES),
+        })
+    size_ap = {
+        cls: {b: {"ap50_95": _stat([s["size_ap"][cls][b]["ap50_95"] for s in per_seed]),
+                  "ap50": _stat([s["size_ap"][cls][b]["ap50"] for s in per_seed]),
+                  "num_gt": per_seed[0]["size_ap"][cls][b]["num_gt"]} for b in SIZE_BINS}
+        for cls in _CLASS_NAMES.values()
+    }
+    errors = {
+        "delta_ap50": {e: _stat([s["errors"]["delta_ap50"][e] for s in per_seed]) for e in ERROR_TYPES},
+        "counts": {e: _stat([s["errors"]["counts"][e] for s in per_seed]) for e in ERROR_TYPES},
+        "classification_pairs_gt_to_pred_per_seed": [s["errors"]["classification_pairs_gt_to_pred"] for s in per_seed],
+        "missed_per_class_per_seed": [s["errors"]["missed_per_class"] for s in per_seed],
+        "count_min_conf": per_seed[0]["errors"]["count_min_conf"],
+    }
+    return {
+        "runs": [str(r) for r in run_dirs],
+        "size_stratified_ap": size_ap,
+        "errors": errors,
+        "size_distribution": {
+            "test": size_distribution(test_gts, _CLASS_NAMES),
+            "train": size_distribution(parse_ground_truth_for_images(train_images), _CLASS_NAMES),
+        },
+        "per_seed": per_seed,
+    }
+
+
+def _pct(stat):
+    if stat["mean"] is None:
+        return "no objects"
+    return f"{100 * stat['mean']:.1f}" + ("" if stat["std"] is None else f" ± {100 * stat['std']:.1f}")
+
+
+def render_markdown(name: str, diag: dict) -> str:
+    """Tables for the README / interview notes; every table names its source file."""
+    lines = [f"## Diagnostics: {name}", "", "### Box size distribution (train split, original pixels)", "",
+             "| class | instances | small (<32²) | medium | large (≥96²) | median √area px |", "|---|---|---|---|---|---|"]
+    for cls, d in diag["size_distribution"]["train"].items():
+        b = d["per_bin"]
+        lines.append(f"| {cls} | {d['count']} | {b['small']} | {b['medium']} | {b['large']} | {d['sqrt_area_px']['p50']:.1f} |")
+    lines += ["", "### AP50-95 by object size (test set, %, mean ± std over seeds; n = GT count)", "",
+              "| class | " + " | ".join(SIZE_BINS) + " |", "|---|" + "---|" * len(SIZE_BINS)]
+    for cls, bins in diag["size_stratified_ap"].items():
+        cells = [f"{_pct(v['ap50_95'])} (n={v['num_gt']})" for v in bins.values()]
+        lines.append(f"| {cls} | " + " | ".join(cells) + " |")
+    lines += ["", f"### Error breakdown (TIDE-style, test set; counts at conf ≥ {diag['errors']['count_min_conf']})", "",
+              "| error | ΔAP50 if fixed (pp) | count |", "|---|---|---|"]
+    for e in ERROR_TYPES:
+        delta, count = diag["errors"]["delta_ap50"][e], diag["errors"]["counts"][e]
+        cnt = f"{count['mean']:.0f}" + ("" if count["std"] is None else f" ± {count['std']:.0f}")
+        lines.append(f"| {e} | {_pct(delta)} | {cnt} |")
+    lines += ["", "Classification confusions per seed (GT → predicted): "
+              + "; ".join(json.dumps(p) for p in diag["errors"]["classification_pairs_gt_to_pred_per_seed"]),
+              "", "Sources: " + ", ".join(f"{r}/test_predictions.csv" for r in diag["runs"])]
+    return "\n".join(lines) + "\n"
+
+
+def plot_figures(name: str, diag: dict, out_dir: Path) -> list[Path]:
+    """Error-impact bars and size-bin AP bars (plots only, no dataset imagery)."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    paths = []
+
+    fig, ax = plt.subplots(figsize=(7, 3.6), dpi=200)
+    means = [100 * (diag["errors"]["delta_ap50"][e]["mean"] or 0) for e in ERROR_TYPES]
+    stds = [100 * (diag["errors"]["delta_ap50"][e]["std"] or 0) for e in ERROR_TYPES]
+    ax.bar(ERROR_TYPES, means, yerr=stds, color=_BLUE, width=0.5, capsize=3, zorder=3)
+    ax.set_ylabel("AP50 gained if fixed (pp)")
+    ax.set_title(f"Where AP50 is lost — {name}", loc="left", fontsize=11, fontweight="bold")
+    ax.grid(axis="y", color="#e6e6e6", zorder=0)
+    for s in ("top", "right", "left"):
+        ax.spines[s].set_visible(False)
+    fig.text(0.01, 0.01, "Test set, mean ± std over seeds. Source: test_predictions.csv", fontsize=7, color="#666666")
+    fig.tight_layout(rect=(0, 0.04, 1, 1))
+    paths.append(out_dir / f"{name}_error_breakdown.png")
+    fig.savefig(paths[-1], facecolor="white")
+    plt.close(fig)
+
+    fig, ax = plt.subplots(figsize=(7, 3.6), dpi=200)
+    classes = list(diag["size_stratified_ap"])
+    width = 0.8 / len(classes)
+    for i, (cls, color) in enumerate(zip(classes, (_BLUE, _ORANGE, _AQUA, _YELLOW))):
+        vals = [100 * (diag["size_stratified_ap"][cls][b]["ap50_95"]["mean"] or 0) for b in SIZE_BINS]
+        ax.bar(np.arange(len(SIZE_BINS)) + i * width - 0.4 + width / 2, vals, width * 0.92, color=color, label=cls, zorder=3)
+    ax.set_xticks(range(len(SIZE_BINS)), list(SIZE_BINS))
+    ax.set_ylabel("AP50-95 (%)")
+    ax.set_title(f"AP by object size — {name}", loc="left", fontsize=11, fontweight="bold")
+    ax.legend(frameon=False, ncol=4, fontsize=8)
+    ax.grid(axis="y", color="#e6e6e6", zorder=0)
+    for s in ("top", "right", "left"):
+        ax.spines[s].set_visible(False)
+    fig.text(0.01, 0.01, "Bins with no objects of a class are drawn as 0; see diagnostics.md for counts.",
+             fontsize=7, color="#666666")
+    fig.tight_layout(rect=(0, 0.04, 1, 1))
+    paths.append(out_dir / f"{name}_size_ap.png")
+    fig.savefig(paths[-1], facecolor="white")
+    plt.close(fig)
+    return paths

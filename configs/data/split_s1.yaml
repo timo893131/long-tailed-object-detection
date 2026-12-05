@@ -1,0 +1,15 @@
+# Stage-1 evaluation split (consumed by src/data/split.py and src/training/train.py).
+# The original 95-image val becomes a held-out TEST set used only for final
+# scoring; a new VAL set for checkpoint selection is carved out of train.
+dataset: dataset.yaml # relative to this file
+train_pool: images/train # 855 images
+test_from: images/val # 95 images, never used for model selection
+val_size: 95
+seed: 0
+# dHash distance (out of 64 bits) at or below which two frames count as
+# near-duplicates. The split report prints the full distance histogram, so
+# this choice can be checked against the real data.
+near_duplicate_hamming: 6
+# Drop near-duplicates of test images from training only if that removes at
+# most this share of training data; otherwise keep them and flag the overlap.
+max_leak_drop_fraction: 0.2

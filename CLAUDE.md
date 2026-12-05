@@ -39,6 +39,9 @@
 - 用真實 predictions CSV + ground truth 算 mAP50:95(從零實作,不靠 Ultralytics):
   `python -c "from pathlib import Path; from src.evaluation.map_eval import evaluate; print(evaluate(Path('<submission.csv>'), Path('data/content/dataset/labels/val'), Path('data/content/dataset/images/val')))"`
 - 資料集統計:`python -c "from pathlib import Path; from src.data.class_stats import count_objects_per_class; print(count_objects_per_class(Path('data/content/dataset/labels/train')))"`
+- 跑一個階段的實驗計畫(可中斷續跑;步驟 split|pilot|train|evaluate|summarize|diagnose|package|all):
+  `python -m src.experiments.run_plan --plan configs/experiments/s1.yaml --output-root outputs <step>`
+  Colab 上用 `notebooks/colab_runner.ipynb`,輸出放 Google Drive。計畫與理由見 `docs/plan.md`
 - 用 Gemini 產生 report 的 Result Analysis 段落(需要 `GEMINI_API_KEY`,
   免費額度、不用綁卡,去 aistudio.google.com 申請):
   `python -m src.analysis.report_generator --metrics <path.json>`
@@ -74,7 +77,7 @@
 6. **Commit**:通過驗證後才 commit,訊息需清楚描述「為什麼」而不只是「做了什麼」
 
 ## 測試策略
-- 測試框架:pytest(`tests/` 依 `src/` 子模組分資料夾,目前 74 個測試)
+- 測試框架:pytest(`tests/` 依 `src/` 子模組分資料夾)
 - 新功能必須有對應測試,涵蓋:正常情境 / 邊界情境(如空標註檔、
   class 完全缺席的 batch)/ 錯誤處理(缺 label 檔、格式錯誤)
 - 修 bug 時:先寫一個會重現問題的失敗測試,再修,修完確認測試轉綠
@@ -138,6 +141,10 @@
   在 repo 根目錄多生出一個沒被 gitignore 的 `runs/` 資料夾。
   `src/training/train.py` 已經修正成傳絕對路徑,新增其他呼叫
   `model.train()` 的地方要記得比照辦理
+- **評估一律用 split 設定裡的 test(原 95 張 val),不可拿來選 checkpoint**;
+  mAP 推論要用 `conf=0.001`,0.25 會截斷 PR 曲線。`src/evaluation/matching.py`
+  是向量化的配對引擎,改它時要讓 `tests/evaluation/test_matching.py` 跟參考實作
+  `compute_average_precision` 的對照測試保持全綠
 - 目前所有訓練實驗結果(YOLO11n/YOLO26s/YOLO26m/RT-DETR,加不加長尾)的
   完整對照表跟結論在 `reports/experiment_log.md`。目前最好的結果是
   RT-DETR baseline 的 mAP50-95 = 28.0%,加大模型/拉長訓練/TTA 都已經

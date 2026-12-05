@@ -1,0 +1,16 @@
+# A0 -- ablation baseline: YOLO11n @ 960, no long-tail handling.
+# YOLO11n is the ablation proxy because it is the cheapest model with an
+# existing result to compare against; conclusions are re-checked on YOLO26s
+# (confirm_yolo26s_*.yaml). 60 epochs instead of 100: experiment_log.md
+# records YOLO26m peaking at epoch 39 and overfitting afterwards.
+name: abl_a0_yolo11n_baseline
+data: ../data/dataset.yaml
+split: ../data/split_s1.yaml
+model: ../models/yolo11.yaml
+epochs: 60
+batch: 16
+long_tail:
+  enabled: false
+train_overrides:
+  cache: ram # Colab free has 2 vCPUs; decoding 1920x1080 PNGs every epoch is the bottleneck
+  workers: 2

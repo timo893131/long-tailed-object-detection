@@ -1,5 +1,10 @@
 # Long-Tailed Object Detection — 空拍影像長尾物件偵測
 
+![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)
+![PyTorch](https://img.shields.io/badge/PyTorch-2.8%2B-EE4C2C?logo=pytorch&logoColor=white)
+![Ultralytics](https://img.shields.io/badge/Ultralytics-YOLO11%20%7C%20YOLO26%20%7C%20RT--DETR-111F68)
+[![tests](https://github.com/timo893131/long-tailed-object-detection/actions/workflows/tests.yml/badge.svg)](https://github.com/timo893131/long-tailed-object-detection/actions/workflows/tests.yml)
+
 一套 config 驅動的物件偵測研究框架，系統性比較多種偵測架構
 （YOLO11 / YOLO26 / RT-DETR）在類別數量嚴重失衡（17:1）的空拍影像資料集上的
 表現，並實作、驗證了 class-balanced loss 長尾優化策略的效果。
@@ -31,6 +36,8 @@
 > 隨機變異可能的範圍內，尚不足以宣稱統計顯著；較站得住腳的是「最稀有類別
 > hov 在兩個獨立架構上都進步 +2.0pp」這個一致的模式。
 >
+![Class-balanced loss 對各類別 mAP50-95 的影響](reports/figures/class_balanced_per_class.png)
+
 > 數字出處：[`reports/experiment_log.md`](reports/experiment_log.md)（第 1、2 節）、
 > [`reports/result_analysis_yolo26s.md`](reports/result_analysis_yolo26s.md)
 > （YOLO26s 的 +0.7pp 與單次訓練的統計但書）。逐類別數字、訓練曲線診斷
@@ -84,14 +91,55 @@ print(evaluate(
 
 - **系統性比較 3 種架構家族、6 組完整訓練實驗**，用訓練曲線診斷效能瓶頸
   （過擬合 vs. 模型容量不足），而非盲目調參
-- **Class-balanced loss 重新加權的改善效果在兩個獨立架構上重現**——稀有類別
-  穩定進步，證明不是單次訓練的偶然結果
+- **Class-balanced loss 重新加權的效果在兩個獨立架構上方向一致**——最稀有的
+  hov 類別都進步 +2.0pp，最大宗的 car 幾乎不受影響
 - **從零實作 COCO 風格 mAP50:95 評估**（IoU 配對 + precision-recall
   積分），並用真實資料驗證跟 Ultralytics 官方計算結果誤差 < 1pp
 - **除錯並修復一個框架層級的 GPU 相容性 bug**（RT-DETR 的 deformable
   attention 與新世代 GPU 混合精度訓練衝突，從重現、定位根因到驗證修復）
 - **整合 LLM（Gemini API）自動生成量化結果的技術分析文字**
 - 全程測試驅動開發，**74 個單元測試**，每個技術決策都有 commit 紀錄可追溯
+
+## 技術挑戰與解法
+
+**1. 把長尾權重接進 Ultralytics，而不是 monkeypatch**
+讀了實際安裝版本的原始碼後，發現 `DetectionTrainer.compute_class_weights`
+是官方設計好的擴充點，而 loss 會讀 `model.class_weights`。所以用子類別
+override 這個方法，再透過 `model.train(trainer=...)` 傳進去。
+踩到的坑：`cls_pw` 預設是 `0`，這時 Ultralytics 會**直接跳過**權重計算，
+override 完全不會生效。現在開啟長尾的 config 會自動把它設成非 0。
+
+**2. RT-DETR 在 RTX 5090 上穩定崩潰（`CUBLAS_STATUS_INTERNAL_ERROR`）**
+先穩定重現，再在 CLI 外用同樣的權重和資料單獨測 `amp=False`，確認問題消失，
+把範圍縮小到 FP16 backward。根因判斷是 deformable attention（`grid_sample`）
+在新世代 GPU 上的混合精度路徑不穩定。修法是依模型家族自動關閉 AMP
+（`should_disable_amp()`），YOLO 系列照常用 AMP。
+
+**3. 不讓設定「看起來有開、其實沒效」**
+RT-DETR 的 loss 寫死在 `init_criterion()`，不讀 class weights。與其讓
+`long_tail.enabled: true` 靜默失效，`validate_long_tail_support()` 會直接拋出
+`NotImplementedError`，避免得出錯誤的實驗結論。
+
+**4. 用訓練曲線診斷「加大模型沒用」的原因**
+YOLO26m（22M 參數）和 YOLO26s（10M）最終都是 27.7%。看訓練曲線發現 YOLO26m
+在 epoch 39 就達到峰值（27.74%），之後訓練 loss 持續下降、驗證 mAP 緩慢下滑：
+典型的過擬合。瓶頸是 855 張訓練圖的資料量，不是模型容量。
+
+**5. 從零實作 mAP50:95 並和官方實作對帳**
+自己寫 IoU 配對和 precision-recall envelope 積分，拿真實 95 張驗證圖和
+Ultralytics 官方數字比對：差距在 1pp 以內、模型排序完全一致。剩下的差距
+追到是推論時 `conf=0.25` 門檻截斷了 PR 曲線，方向符合預期。
+
+## 限制與下一步
+
+- **還沒達到 35% 的目標**：目前最好是 RT-DETR baseline 的 28.0%。加大模型、
+  換架構、TTA 都試過，在 855 張訓練圖的規模下已接近天花板。
+- **每組設定只跑一次**：整體 mAP 的差距落在隨機變異範圍內，要宣稱顯著需要
+  3–5 個 seed 重複。
+- **下一步方向**：RT-DETR 的長尾客製化（override `init_criterion()`）、
+  小物件策略（YOLO26 的 P2 偵測頭）、多模型 ensemble。
+
+完整推理過程見 [`reports/experiment_log.md`](reports/experiment_log.md) 第 2–4 節。
 
 ## 架構
 

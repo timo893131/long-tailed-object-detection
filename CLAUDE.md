@@ -83,7 +83,8 @@
 - Branch 命名:`feature/xxx`、`fix/xxx`、`chore/xxx`
 - Commit message 格式:Conventional Commits(`feat:` / `fix:` / `refactor:` /
   `test:` / `docs:` / `chore:`)
-- PR 前必跑:目前無 CI,至少手動跑過相關模組的 import/dry-run 驗證
+- PR 前必跑:`python -m pytest -q`;GitHub Actions(`.github/workflows/tests.yml`)
+  會在每個 PR 和 push 到 master 時用 CPU 版 PyTorch 自動跑一次
 - 絕不直接 push 到 `main` / `master`
 
 ## 安全基準線(所有情境都適用,不是只有 security-reviewer 才管)

@@ -1,0 +1,14 @@
+# Confirmation baseline on the stronger model (YOLO26s @ 1280), used in stage 3
+# to check that conclusions from the YOLO11n ablations transfer. Batch 8 keeps
+# 1280px training within a 16 GB T4.
+name: confirm_yolo26s_baseline
+data: ../data/dataset.yaml
+split: ../data/split_s1.yaml
+model: ../models/yolo26s.yaml
+epochs: 60
+batch: 8
+long_tail:
+  enabled: false
+train_overrides:
+  cache: ram
+  workers: 2

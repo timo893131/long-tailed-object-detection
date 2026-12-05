@@ -207,3 +207,27 @@ class TestEvaluate:
 
         assert "AP_car" in result
         assert "AP_hov" not in result
+
+
+class TestParseGroundTruthForImages:
+    def test_ids_follow_filename_order_and_boxes_are_pixels(self, tmp_path):
+        from src.evaluation.map_eval import parse_ground_truth_for_images
+
+        (tmp_path / "images" / "val").mkdir(parents=True)
+        (tmp_path / "labels" / "val").mkdir(parents=True)
+        for name in ("b", "a"):
+            Image.new("RGB", (100, 50)).save(tmp_path / "images" / "val" / f"{name}.png")
+        (tmp_path / "labels" / "val" / "a.txt").write_text("1 0.5 0.5 0.2 0.2\n")
+        (tmp_path / "labels" / "val" / "b.txt").write_text("")
+        gts = parse_ground_truth_for_images(
+            [tmp_path / "images" / "val" / "b.png", tmp_path / "images" / "val" / "a.png"]
+        )
+        assert gts == [{"image_id": 1, "class_id": 1, "box": pytest.approx((40.0, 20.0, 20.0, 10.0))}]
+
+    def test_missing_label_raises(self, tmp_path):
+        from src.evaluation.map_eval import parse_ground_truth_for_images
+
+        (tmp_path / "images").mkdir()
+        Image.new("RGB", (10, 10)).save(tmp_path / "images" / "x.png")
+        with pytest.raises(FileNotFoundError, match="label file missing"):
+            parse_ground_truth_for_images([tmp_path / "images" / "x.png"])

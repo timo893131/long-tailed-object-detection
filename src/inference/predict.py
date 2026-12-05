@@ -56,32 +56,57 @@ def parse_args() -> argparse.Namespace:
         required=True,
         help="Path to a configs/models/*.yaml file (determines which Ultralytics model class to load).",
     )
-    parser.add_argument("--images", type=Path, required=True, help="Directory of images to run inference on.")
+    parser.add_argument(
+        "--images", type=Path, required=True, help="Directory of .png images, or a .txt list of image paths."
+    )
     parser.add_argument("--out", type=Path, default=Path("outputs/submissions/submission.csv"))
+    parser.add_argument(
+        "--conf",
+        type=float,
+        default=0.25,
+        help="Confidence floor. Use 0.001 for mAP evaluation: 0.25 truncates the PR curve.",
+    )
+    parser.add_argument("--max-det", type=int, default=300, help="Maximum detections per image.")
+    parser.add_argument("--imgsz", type=int, default=None, help="Inference size; default = model config input_size.")
     return parser.parse_args()
+
+
+def list_images(images: Path) -> list[Path]:
+    """Images from a directory (*.png) or a newline-separated list file, sorted by filename."""
+    if images.is_dir():
+        paths = list(images.glob("*.png"))
+    elif images.suffix == ".txt":
+        paths = [Path(line.strip()) for line in images.read_text().splitlines() if line.strip()]
+    else:
+        raise ValueError(f"--images must be a directory or a .txt list, got {images}")
+    if not paths:
+        raise FileNotFoundError(f"no images found in {images}")
+    return sorted(paths, key=lambda p: p.name)
+
+
+def predict_to_csv(model, image_paths: list[Path], out: Path, conf: float, max_det: int, imgsz: int) -> Path:
+    """Run `model` on every image and write the submission-format CSV; image IDs follow filename order."""
+    image_ids = assign_image_ids(image_paths)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with out.open("w") as f:
+        f.write("Image_ID,PredictionString\n")
+        for path in sorted(image_paths, key=lambda p: p.name):
+            result = model.predict(str(path), conf=conf, max_det=max_det, imgsz=imgsz, verbose=False)[0]
+            class_ids = [int(c) for c in result.boxes.cls.tolist()]
+            confidences = result.boxes.conf.tolist()
+            boxes_ltwh = [xyxy_to_ltwh(tuple(box)) for box in result.boxes.xyxy.tolist()]
+            f.write(f"{image_ids[path]},{format_prediction_string(class_ids, confidences, boxes_ltwh)}\n")
+    return out
 
 
 def main() -> None:
     args = parse_args()
     model_config = load_model_config(args.model_config)
-    model_cls = resolve_model_class(model_config)
-    model = model_cls(str(args.weights))
-
-    image_paths = sorted(args.images.glob("*.png"))
-    image_ids = assign_image_ids(image_paths)
-
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    with args.out.open("w") as f:
-        f.write("Image_ID,PredictionString\n")
-        for path in image_paths:
-            result = model.predict(str(path), verbose=False)[0]
-            class_ids = [int(c) for c in result.boxes.cls.tolist()]
-            confidences = result.boxes.conf.tolist()
-            boxes_ltwh = [xyxy_to_ltwh(tuple(box)) for box in result.boxes.xyxy.tolist()]
-            prediction_string = format_prediction_string(class_ids, confidences, boxes_ltwh)
-            f.write(f"{image_ids[path]},{prediction_string}\n")
-
-    print(f"Wrote {args.out} ({len(image_paths)} images)")
+    model = resolve_model_class(model_config)(str(args.weights))
+    image_paths = list_images(args.images)
+    imgsz = args.imgsz or model_config["input_size"]
+    predict_to_csv(model, image_paths, args.out, args.conf, args.max_det, imgsz)
+    print(f"Wrote {args.out} ({len(image_paths)} images, conf>={args.conf}, imgsz={imgsz})")
 
 
 if __name__ == "__main__":

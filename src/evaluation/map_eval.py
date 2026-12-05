@@ -16,6 +16,9 @@ from pathlib import Path
 
 from PIL import Image
 
+from src.data.split import label_path_for
+from src.evaluation.matching import class_ap, match_class
+
 _IOU_THRESHOLDS = [0.5 + 0.05 * i for i in range(10)]
 _CLASS_NAMES = {0: "car", 1: "hov", 2: "person", 3: "motorcycle"}
 
@@ -141,9 +144,29 @@ def parse_ground_truth_dir(ground_truth_dir: Path, images_dir: Path) -> list[dic
     both directories cover the same image set.
     """
     label_paths = sorted(ground_truth_dir.glob("*.txt"), key=lambda p: p.name)
+    pairs = [(images_dir / f"{label_path.stem}.png", label_path) for label_path in label_paths]
+    return _ground_truths_from_pairs(pairs)
+
+
+def parse_ground_truth_for_images(image_paths: list[Path]) -> list[dict]:
+    """Ground truth for an explicit image list (e.g. a split's test.txt), IDs in filename order.
+
+    Labels are found the Ultralytics way: the last `images` directory in the
+    path becomes `labels`. A missing label file is an error, not "no objects".
+    """
+    ordered = sorted(image_paths, key=lambda p: p.name)
+    pairs = []
+    for image_path in ordered:
+        label_path = label_path_for(image_path)
+        if not label_path.exists():
+            raise FileNotFoundError(f"label file missing for {image_path}: expected {label_path}")
+        pairs.append((image_path, label_path))
+    return _ground_truths_from_pairs(pairs)
+
+
+def _ground_truths_from_pairs(pairs: list[tuple[Path, Path]]) -> list[dict]:
     ground_truths = []
-    for image_id, label_path in enumerate(label_paths, start=1):
-        image_path = images_dir / f"{label_path.stem}.png"
+    for image_id, (image_path, label_path) in enumerate(pairs, start=1):
         with Image.open(image_path) as img:
             width, height = img.size
         for line in label_path.read_text().splitlines():
@@ -172,11 +195,13 @@ def evaluate(predictions_path: Path, ground_truth_dir: Path, images_dir: Path) -
     detections = parse_predictions_csv(predictions_path)
     ground_truths = parse_ground_truth_dir(ground_truth_dir, images_dir)
 
+    # The vectorized engine gives the same AP as compute_map_50_95 (see
+    # tests/evaluation/test_matching.py) but stays fast at conf=0.001.
     per_class_ap = {}
     for class_id, name in _CLASS_NAMES.items():
         if not any(g["class_id"] == class_id for g in ground_truths):
             continue
-        per_class_ap[name] = compute_map_50_95(detections, ground_truths, class_id)
+        per_class_ap[name] = float(class_ap(match_class(detections, ground_truths, class_id)).mean())
 
     if not per_class_ap:
         raise ValueError(f"no ground truth for any known class found in {ground_truth_dir}")

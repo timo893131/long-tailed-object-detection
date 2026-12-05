@@ -10,6 +10,11 @@ same draw, so image difficulty cancels out of the difference. With several
 seeds per config, each replicate averages AP over that config's seeds first,
 so the interval reflects both test-set and training-seed variability only
 through the seeds actually run (no extrapolation).
+
+A replicate that happens to draw no image containing some class has no AP for
+that class; such replicates are left out of that class's interval (and of the
+class-mean interval), i.e. the bootstrap is conditional on every class being
+present. `num_replicates` in every result says how many replicates were used.
 """
 
 from dataclasses import dataclass
@@ -61,18 +66,28 @@ def _group_samples(groups: list[list[dict]], class_name: str, image_ids: list[in
     for g, runs in enumerate(groups):
         prepared = [_prepare(run[class_name], image_ids) for run in runs]
         for r, w in enumerate(weights):
-            out[g, r] = np.nanmean([_ap50_95(p, w) for p in prepared])
+            seed_aps = np.array([_ap50_95(p, w) for p in prepared])
+            # All seeds share the same draw, so a class absent from it is NaN for every seed.
+            out[g, r] = np.nan if np.isnan(seed_aps).all() else float(np.nanmean(seed_aps))
     return out
 
 
 def summarize(samples: np.ndarray, observed: float) -> dict:
     """Point estimate plus the 2.5/97.5 percentile interval of bootstrap samples."""
     valid = samples[~np.isnan(samples)]
+    if len(valid) == 0:
+        return {"observed": float(observed), "ci95": [float("nan"), float("nan")], "num_replicates": 0}
     return {
         "observed": float(observed),
         "ci95": [float(np.percentile(valid, 2.5)), float(np.percentile(valid, 97.5))],
         "num_replicates": int(len(valid)),
     }
+
+
+def _prob_le_zero(delta: np.ndarray) -> float:
+    """Share of usable replicates where the candidate is not better (NaN replicates excluded)."""
+    valid = delta[~np.isnan(delta)]
+    return float(np.mean(valid <= 0)) if len(valid) else float("nan")
 
 
 def bootstrap_ap(runs: list[dict], image_ids: list[int], num_replicates: int = 1000, seed: int = 0) -> dict:
@@ -107,11 +122,11 @@ def paired_bootstrap_delta(
         samples = _group_samples([runs_a, runs_b], name, image_ids, weights)
         observed = _group_samples([runs_a, runs_b], name, image_ids, identity)[:, 0]
         delta = samples[1] - samples[0]
-        result[name] = {**summarize(delta, observed[1] - observed[0]), "prob_delta_le_0": float(np.mean(delta <= 0))}
+        result[name] = {**summarize(delta, observed[1] - observed[0]), "prob_delta_le_0": _prob_le_zero(delta)}
         deltas.append((delta, observed[1] - observed[0]))
     mean_delta = np.mean([d for d, _ in deltas], axis=0)
     result["mean"] = {
         **summarize(mean_delta, float(np.mean([o for _, o in deltas]))),
-        "prob_delta_le_0": float(np.mean(mean_delta <= 0)),
+        "prob_delta_le_0": _prob_le_zero(mean_delta),
     }
     return result

@@ -244,3 +244,23 @@ class TestCheckpointIsFinal:
         torch.save({"epoch": 7}, tmp_path / "mid.pt")
         assert checkpoint_is_final(tmp_path / "final.pt") is True
         assert checkpoint_is_final(tmp_path / "mid.pt") is False
+
+
+class TestReadableCheckpoint:
+    def test_truncated_checkpoint_is_set_aside(self, tmp_path):
+        from src.training.train import readable_checkpoint
+
+        bad = tmp_path / "last.pt"
+        bad.write_bytes(b"PK\x03\x04truncated")
+        assert readable_checkpoint(bad) is False
+        assert not bad.exists()
+        assert (tmp_path / "last.pt.corrupt").exists()
+
+    def test_good_checkpoint_is_kept(self, tmp_path):
+        import torch
+
+        from src.training.train import readable_checkpoint
+
+        good = tmp_path / "last.pt"
+        torch.save({"epoch": 3}, good)
+        assert readable_checkpoint(good) is True and good.exists()

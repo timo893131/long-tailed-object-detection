@@ -104,8 +104,16 @@ def project_budget(plan: dict, pilot_seconds: dict[str, float]) -> dict:
 
 
 def step_pilot(plan: dict, output_root: Path) -> dict:
+    """Short timing runs. An interrupted pilot is restarted from scratch, not resumed:
+    Ultralytics restarts its clock on resume, which would corrupt the timing."""
+    import shutil
+
     measured = {}
     for config_path in plan["pilot"]["configs"]:
+        pilot_dir = output_root / "runs" / (run_name(load_train_config(config_path), 0) + "_pilot")
+        if pilot_dir.exists() and not (pilot_dir / "train_done.json").exists():
+            print(f"[restart] {pilot_dir.name} was interrupted; timing it again from scratch")
+            shutil.rmtree(pilot_dir)
         run_dir = run_training(config_path, seed=0, output_root=output_root,
                                epochs=plan["pilot"]["epochs"], name_suffix="_pilot")
         measured[load_train_config(config_path)["name"]] = seconds_per_epoch(run_dir / "results.csv")
@@ -256,18 +264,20 @@ def render_summary_md(summary: dict) -> str:
         per_class = " | ".join(_fmt(s["per_class_ap50_95"][c]) for c in classes)
         lines.append(f"| {name} | {len(s['seeds'])} | {_fmt(s['map50_95'])} | {_fmt(s['map50'])} | {per_class} |")
     lines += ["", "Values: AP (%) mean ± sample std over seeds.", "",
-              "Bootstrap 95% CI of AP50-95 (%), test images resampled, seeds averaged:", "",
+              "Bootstrap 95% CI of AP50-95 (%), test images resampled, seeds averaged; "
+              "n = replicates in which the class was present:", "",
               "| config | mean | " + " | ".join(classes) + " |", "|---|---|" + "---|" * len(classes)]
     for name, s in summary["configs"].items():
         ci = s["bootstrap_ci95_seed_averaged"]
-        cells = [f"[{100 * ci[k]['ci95'][0]:.1f}, {100 * ci[k]['ci95'][1]:.1f}]" for k in ["mean", *classes]]
+        cells = [f"[{100 * ci[k]['ci95'][0]:.1f}, {100 * ci[k]['ci95'][1]:.1f}] (n={ci[k]['num_replicates']})"
+                 for k in ["mean", *classes]]
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
     for comp in summary["comparisons"]:
         lines += ["", f"Paired bootstrap: {comp['candidate']} − {comp['baseline']} (AP50-95, pp):", "",
-                  "| class | observed Δ | 95% CI | P(Δ ≤ 0) |", "|---|---|---|---|"]
+                  "| class | observed Δ | 95% CI | P(Δ ≤ 0) | replicates |", "|---|---|---|---|---|"]
         for k, d in comp["delta_ap50_95"].items():
             lines.append(f"| {k} | {100 * d['observed']:+.2f} | [{100 * d['ci95'][0]:+.2f}, {100 * d['ci95'][1]:+.2f}] "
-                         f"| {d['prob_delta_le_0']:.3f} |")
+                         f"| {d['prob_delta_le_0']:.3f} | {d['num_replicates']} |")
     lines += ["", "Sources: " + ", ".join(src for s in summary["configs"].values() for src in s["sources"])]
     return "\n".join(lines) + "\n"
 

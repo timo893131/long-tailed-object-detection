@@ -20,8 +20,8 @@ class TestClassifyErrors:
             _det(0, 0, 0.9),            # true positive
             _det(0, 0, 0.8),            # duplicate of the same car
             _det(0, 100, 0.7),          # classification: hov predicted as car
-            _det(0, 212, 0.6),          # localization: IoU ~0.25 with car at 200
-            _det(0, 312, 0.5),          # both: wrong class and poor overlap with hov at 300
+            _det(0, 212, 0.6),          # localization: IoU 0.25 with car at 200
+            _det(0, 312, 0.5),          # both: IoU 0.25 only with the hov at 300
             _det(0, 900, 0.4),          # background
         ]
         errors, _, missed = classify_errors(dets, gts)
@@ -34,7 +34,31 @@ class TestClassifyErrors:
         assert missed == [True, True]
 
 
+    def test_localization_is_checked_before_classification_like_tide(self):
+        # IoU 0.25 with a car, IoU >= 0.5 with a hov: TIDE calls this a box error.
+        gts = [_gt(0, 0), _gt(1, 12)]
+        dets = [_det(0, 12, 0.9, w=20.0)]
+        errors, targets, _ = classify_errors(dets, gts)
+        assert errors == ["localization"]
+        assert targets == [0]
+
+    def test_detections_in_image_without_gt_are_background(self):
+        errors, _, _ = classify_errors([_det(0, 0, 0.9, image_id=2)], [_gt(0, 0, image_id=1)])
+        assert errors == ["background"]
+
+
 class TestErrorBreakdown:
+    def test_only_highest_scoring_error_per_gt_is_fixed(self):
+        # Reviewer's case: car A hit only by two sloppy boxes (0.9, 0.8); car B found at 0.7.
+        gts = [_gt(0, 0), _gt(0, 400)]
+        dets = [_det(0, 12, 0.9), _det(0, 13, 0.8), _det(0, 400, 0.7)]
+        result = error_breakdown(dets, gts, {0: "car"})
+        # Baseline AP50: FP, FP, TP -> precision 1/3 at recall 0.5 -> AP = 1/6.
+        assert result["baseline_ap50"] == pytest.approx(1 / 6)
+        # Fixed: TP (re-boxed 0.9), second sloppy box dropped, TP -> AP = 1.0.
+        assert result["delta_ap50"]["localization"] == pytest.approx(1.0 - 1 / 6)
+
+
     def test_fixing_classification_restores_perfect_ap(self):
         gts = [_gt(0, 0), _gt(1, 100)]
         dets = [_det(0, 0, 0.9), _det(0, 100, 0.8)]

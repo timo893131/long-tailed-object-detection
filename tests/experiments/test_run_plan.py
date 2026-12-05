@@ -154,7 +154,7 @@ class TestPipeline:
 
     def test_render_summary_handles_single_seed(self):
         stat = {"mean": 0.25, "std": None, "n": 1}
-        ci = {"ci95": [0.2, 0.3]}
+        ci = {"ci95": [0.2, 0.3], "num_replicates": 1000}
         summary = {"test_images": 3, "comparisons": [], "configs": {"a": {
             "seeds": [0], "map50_95": stat, "map50": stat, "per_class_ap50_95": {"car": stat},
             "bootstrap_ci95_seed_averaged": {"mean": ci, "car": ci}, "sources": ["x"]}}}

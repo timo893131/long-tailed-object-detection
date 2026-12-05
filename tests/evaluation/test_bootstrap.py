@@ -69,3 +69,24 @@ class TestPairedDelta:
         a1, a2 = _run(*_scene(30, 0.3, seed=3)), _run(*_scene(30, 0.9, seed=4))
         result = paired_bootstrap_delta([a1, a2], [a1, a2], IMAGE_IDS, num_replicates=20)
         assert result["mean"]["observed"] == pytest.approx(0.0)
+
+
+class TestMissingClassInReplicates:
+    def test_rare_class_replicates_without_it_are_excluded(self):
+        from src.evaluation.bootstrap import summarize
+
+        assert summarize(np.array([np.nan, np.nan]), 0.3) == {"observed": 0.3, "ci95": [pytest.approx(float("nan"), nan_ok=True)] * 2, "num_replicates": 0}
+
+    def test_prob_le_zero_ignores_nan_replicates(self):
+        from src.evaluation.bootstrap import _prob_le_zero
+
+        assert _prob_le_zero(np.array([np.nan, np.nan, 1.0, -1.0])) == 0.5
+
+    def test_class_in_single_image_does_not_crash(self):
+        gts = [{"image_id": i, "class_id": 0, "box": (0.0, 0.0, 10.0, 10.0)} for i in range(1, 21)]
+        gts.append({"image_id": 1, "class_id": 1, "box": (50.0, 50.0, 10.0, 10.0)})
+        dets = [{**g, "confidence": 0.9} for g in gts]
+        run = {"car": match_class(dets, gts, 0), "hov": match_class(dets, gts, 1)}
+        result = paired_bootstrap_delta([run], [run], list(range(1, 21)), num_replicates=200, seed=0)
+        assert result["hov"]["num_replicates"] < 200
+        assert result["mean"]["num_replicates"] == result["hov"]["num_replicates"]

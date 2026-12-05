@@ -1,21 +1,23 @@
 """TIDE-style error decomposition (Bolya et al., ECCV 2020), implemented on this repo's matcher.
 
 Every false positive at IoU 0.5 is assigned exactly one cause, checked in
-this order:
+the same order as the reference implementation (tidecv 1.0.1, quantify.py):
 
-- duplicate:      IoU >= 0.5 with a same-class GT that a higher-scoring detection already took
+- localization:   0.1 <= best IoU <= 0.5 with a same-class GT (right object, sloppy box)
 - classification: IoU >= 0.5 with a GT of another class (e.g. a car predicted as hov)
-- localization:   0.1 <= IoU < 0.5 with a same-class GT (right object, sloppy box)
-- both:           0.1 <= IoU < 0.5 with a GT of another class
-- background:     IoU < 0.1 with every GT
+- duplicate:      IoU >= 0.5 with a same-class GT that a higher-scoring detection already took
+- background:     IoU <= 0.1 with every GT (or the image has no GT)
+- both:           anything else (wrong class and poor box)
 
 A GT that no detection found and that is not the target of a classification
 or localization error is "missed". Each error's impact is reported as
 "delta AP50": mean AP50 after an oracle fixes only that error type, minus the
 baseline -- so the numbers say where the remaining AP actually goes, rather
-than which error is merely most frequent. Fixes follow TIDE: relabel / re-box
-the detection onto its target GT (dropping it if that GT is already found),
-drop duplicate/both/background detections, and remove missed GTs.
+than which error is merely most frequent. Fixes follow TIDE's BestGTMatch:
+a classification/localization error is re-labelled / re-boxed onto its target
+GT only if that GT was not found and this is the highest-scoring error aimed
+at it; every other such error is dropped (a GT can be fixed once).
+Duplicate/both/background detections are dropped and missed GTs removed.
 """
 
 from collections import Counter
@@ -74,21 +76,25 @@ def classify_errors(detections: list[dict], ground_truths: list[dict]) -> tuple[
             targets.append(matched[i])
             continue
         idxs = gts_by_image.get(det["image_id"], [])
-        ious = iou_matrix(np.array([det["box"]]), np.array([ground_truths[g]["box"] for g in idxs]).reshape(-1, 4))[0]
+        if not idxs:
+            errors.append("background")
+            targets.append(-1)
+            continue
+        ious = iou_matrix(np.array([det["box"]]), np.array([ground_truths[g]["box"] for g in idxs]))[0]
         same = np.array([ground_truths[g]["class_id"] == det["class_id"] for g in idxs], dtype=bool)
         best_same = float(ious[same].max()) if same.any() else 0.0
         best_other = float(ious[~same].max()) if (~same).any() else 0.0
         target = -1
-        if best_same >= _FG:
-            kind = "duplicate"
+        if same.any() and _BG <= best_same <= _FG:
+            kind, target = "localization", idxs[int(np.argmax(np.where(same, ious, -1)))]
         elif best_other >= _FG:
             kind, target = "classification", idxs[int(np.argmax(np.where(~same, ious, -1)))]
-        elif best_same >= _BG:
-            kind, target = "localization", idxs[int(np.argmax(np.where(same, ious, -1)))]
-        elif best_other >= _BG:
-            kind = "both"
-        else:
+        elif best_same >= _FG:
+            kind = "duplicate"
+        elif max(best_same, best_other) <= _BG:
             kind = "background"
+        else:
+            kind = "both"
         errors.append(kind)
         targets.append(target)
 
@@ -97,14 +103,25 @@ def classify_errors(detections: list[dict], ground_truths: list[dict]) -> tuple[
     return errors, targets, missed
 
 
+def _fix_owners(detections, errors, targets, gt_found) -> dict[int, int]:
+    """For each fixable GT, the index of the highest-scoring classification/localization error aimed at it."""
+    owners: dict[int, int] = {}
+    for i, (err, target) in enumerate(zip(errors, targets)):
+        if err in ("classification", "localization") and not gt_found[target]:
+            if target not in owners or detections[i]["confidence"] > detections[owners[target]]["confidence"]:
+                owners[target] = i
+    return owners
+
+
 def _apply_fix(error_type, detections, ground_truths, errors, targets, missed, gt_found):
     if error_type == "missed":
         return detections, [g for g, m in zip(ground_truths, missed) if not m]
+    owners = _fix_owners(detections, errors, targets, gt_found)
     fixed = []
-    for det, err, target in zip(detections, errors, targets):
+    for i, (det, err, target) in enumerate(zip(detections, errors, targets)):
         if err != error_type:
             fixed.append(det)
-        elif err in ("classification", "localization") and not gt_found[target]:
+        elif err in ("classification", "localization") and owners.get(target) == i:
             gt = ground_truths[target]
             fixed.append({**det, "class_id": gt["class_id"], "box": gt["box"]})
     return fixed, ground_truths

@@ -178,6 +178,22 @@ def checkpoint_is_final(last_pt: Path) -> bool:
     return torch.load(last_pt, map_location="cpu", weights_only=False).get("epoch", 0) == -1
 
 
+def readable_checkpoint(last_pt: Path) -> bool:
+    """False (and the file renamed to *.corrupt) if `last_pt` cannot be loaded.
+
+    A disconnect while Ultralytics writes last.pt to Google Drive can leave a
+    truncated file; without this every retry would crash at the same place.
+    """
+    try:
+        checkpoint_is_final(last_pt)
+        return True
+    except Exception as exc:  # truncated/corrupt pickle or zip: any load error means unusable
+        corrupt = last_pt.with_suffix(".pt.corrupt")
+        last_pt.rename(corrupt)
+        print(f"[warn] {last_pt} is unreadable ({type(exc).__name__}); moved to {corrupt.name}, training restarts")
+        return False
+
+
 def run_training(
     config_path: Path, seed: int | None = None, output_root: Path = Path("outputs"), epochs: int | None = None, name_suffix: str = ""
 ) -> Path:
@@ -197,7 +213,9 @@ def run_training(
     kwargs = build_train_kwargs(config, model_config, data_yaml, project_dir, seed, epochs, name)
     model_cls = resolve_model_class(model_config)
     last = run_dir / "weights" / "last.pt"
-    if last.exists() and checkpoint_is_final(last):
+    # An unreadable last.pt is moved aside by readable_checkpoint, so the
+    # `elif last.exists()` branch below then falls through to a fresh run.
+    if last.exists() and readable_checkpoint(last) and checkpoint_is_final(last):
         print(f"[skip] {name} finished before its done-marker was written")
     elif last.exists():
         print(f"[resume] {name} from {last}")

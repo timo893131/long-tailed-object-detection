@@ -183,6 +183,26 @@ GitHub Actions · Google Gemini API · matplotlib
 
 855 張訓練圖 / 95 張驗證圖，1920×1080 空拍影像，長尾比例 car:hov ≈ 17.3:1。
 
+### 來源、授權與取得方式
+
+- **來源**：NTU CVPDL 課程作業（HW2）所附的 Kaggle 課堂競賽資料，
+  下載檔為 `archive.zip`（只含 train/val 共 950 張與 YOLO 格式標註；
+  競賽的 550 張測試集不在其中）。
+- **授權**：目前沒有找到允許再散布的授權條款，因此**本 repo 不附任何影像、
+  標註或衍生的資料檔**（`data/` 已列在 `.gitignore`）。
+- **如何取得**：需透過該課程提供的 Kaggle 競賽頁面下載 `archive.zip`。
+  解壓後放成以下結構即可，路徑定義在 `configs/data/dataset.yaml`：
+
+  ```
+  data/content/dataset/
+  ├── images/{train,val}/*.png
+  └── labels/{train,val}/*.txt   # YOLO 格式：class cx cy w h（正規化座標）
+  ```
+
+- **沒有課程權限時**：程式只依賴標準 YOLO 格式，換成其他 YOLO 格式的空拍資料集
+  （需自行調整 `configs/data/dataset.yaml` 的路徑與類別名稱）即可跑完整流程；
+  單元測試全部使用合成資料，不需要真實資料集。
+
 ## 目錄結構
 
 - `configs/` — 資料集、模型、訓練設定（YAML）

@@ -1,0 +1,355 @@
+"""Run one stage's experiment plan end to end, resumably (built for Colab disconnects).
+
+    python -m src.experiments.run_plan --plan configs/experiments/s1.yaml \
+        --output-root /content/drive/MyDrive/ltod/outputs <step>
+
+Steps: split | pilot | train | evaluate | summarize | diagnose | package | all.
+Every step skips work whose output already exists, so after a disconnect the
+same cell can simply be re-run. Every number written to a report carries the
+path of the result file it came from.
+"""
+
+import argparse
+import json
+import zipfile
+from pathlib import Path
+
+import numpy as np
+import yaml
+
+from src.data.split import materialize_split
+from src.evaluation.bootstrap import bootstrap_ap, paired_bootstrap_delta
+from src.evaluation.map_eval import _CLASS_NAMES, parse_ground_truth_for_images, parse_predictions_csv
+from src.evaluation.matching import class_ap, match_class
+from src.training.train import load_model_config, load_train_config, run_name, run_training
+
+STEPS = ("split", "pilot", "train", "evaluate", "summarize", "diagnose", "package")
+
+
+def load_plan(plan_path: Path) -> dict:
+    """Read a configs/experiments/*.yaml plan, resolving config paths relative to it."""
+    plan = yaml.safe_load(plan_path.read_text())
+    base = plan_path.parent
+    plan["split"] = (base / plan["split"]).resolve()
+    for run in plan.get("runs", []):
+        run["config"] = (base / run["config"]).resolve()
+    if plan.get("pilot"):
+        plan["pilot"]["configs"] = [(base / c).resolve() for c in plan["pilot"]["configs"]]
+    for item in plan.get("budget_projection", []):
+        item["config"] = (base / item["config"]).resolve()
+    return plan
+
+
+def split_dir(plan: dict, output_root: Path) -> Path:
+    return output_root / "splits" / plan["split"].stem
+
+
+def report_dir(plan: dict, output_root: Path) -> Path:
+    out = output_root / "reports" / plan["name"]
+    out.mkdir(parents=True, exist_ok=True)
+    return out
+
+
+def planned_runs(plan: dict, output_root: Path) -> list[dict]:
+    """One entry per (config, seed): name, config name, run dir, train config path."""
+    runs = []
+    for run in plan.get("runs", []):
+        config = load_train_config(run["config"])
+        for seed in run["seeds"]:
+            name = run_name(config, seed)
+            runs.append(
+                {"config_path": run["config"], "config_name": config["name"], "seed": seed,
+                 "run_dir": output_root / "runs" / name}
+            )
+    return runs
+
+
+def test_images(plan: dict, output_root: Path) -> list[Path]:
+    listing = split_dir(plan, output_root) / "test.txt"
+    return [Path(line) for line in listing.read_text().splitlines() if line.strip()]
+
+
+# --------------------------------------------------------------------------- timing
+
+
+def seconds_per_epoch(results_csv: Path) -> float:
+    """Median wall-clock seconds per epoch from Ultralytics' cumulative `time` column.
+
+    The first epoch is skipped when possible: it includes RAM caching and
+    CUDA warm-up, which full runs pay only once. After a resume Ultralytics
+    restarts the cumulative clock, so a non-increasing value is taken as that
+    epoch's own duration.
+    """
+    rows = [line.split(",") for line in results_csv.read_text().splitlines()]
+    header = [h.strip() for h in rows[0]]
+    times = [float(r[header.index("time")]) for r in rows[1:] if r and r[0].strip()]
+    if not times:
+        raise ValueError(f"{results_csv} has no epoch rows")
+    per_epoch = np.array([t - prev if t > prev else t for prev, t in zip([0.0] + times[:-1], times)])
+    return float(np.median(per_epoch[1:] if len(per_epoch) > 1 else per_epoch))
+
+
+def project_budget(plan: dict, pilot_seconds: dict[str, float]) -> dict:
+    """Projected GPU hours = epochs x runs x measured seconds/epoch of the matching pilot."""
+    rows, total = [], 0.0
+    for item in plan.get("budget_projection", []):
+        config = load_train_config(item["config"])
+        sec = pilot_seconds.get(config["name"])
+        hours = None if sec is None else sec * config["epochs"] * item["runs"] / 3600
+        total += hours or 0.0
+        rows.append({"config": config["name"], "runs": item["runs"], "epochs": config["epochs"],
+                     "measured_sec_per_epoch": sec, "projected_gpu_hours": hours})
+    return {"rows": rows, "projected_total_gpu_hours": total,
+            "note": "Projection = pilot seconds/epoch x epochs x runs; excludes evaluation and Colab queueing."}
+
+
+def step_pilot(plan: dict, output_root: Path) -> dict:
+    measured = {}
+    for config_path in plan["pilot"]["configs"]:
+        run_dir = run_training(config_path, seed=0, output_root=output_root,
+                               epochs=plan["pilot"]["epochs"], name_suffix="_pilot")
+        measured[load_train_config(config_path)["name"]] = seconds_per_epoch(run_dir / "results.csv")
+    budget = {"pilot_epochs": plan["pilot"]["epochs"], "measured_sec_per_epoch": measured,
+              **project_budget(plan, measured)}
+    out = report_dir(plan, output_root)
+    (out / "budget.json").write_text(json.dumps(budget, indent=2))
+    lines = ["| config | runs | epochs | s/epoch (measured) | projected GPU h |", "|---|---|---|---|---|"]
+    for r in budget["rows"]:
+        sec = "not measured" if r["measured_sec_per_epoch"] is None else f"{r['measured_sec_per_epoch']:.1f}"
+        hrs = "-" if r["projected_gpu_hours"] is None else f"{r['projected_gpu_hours']:.1f}"
+        lines.append(f"| {r['config']} | {r['runs']} | {r['epochs']} | {sec} | {hrs} |")
+    lines.append(f"\nProjected total: {budget['projected_total_gpu_hours']:.1f} GPU h. {budget['note']}")
+    lines.append("Source: runs/*_pilot/results.csv")
+    (out / "budget.md").write_text("\n".join(lines) + "\n")
+    print("\n".join(lines))
+    return budget
+
+
+# --------------------------------------------------------------------------- evaluation
+
+
+def evaluate_run(run: dict, images: list[Path], ground_truths: list[dict], settings: dict) -> dict:
+    """Predict on the held-out test images with best.pt, then score; skipped if already done."""
+    metrics_path = run["run_dir"] / "test_metrics.json"
+    if metrics_path.exists():
+        return json.loads(metrics_path.read_text())
+    from src.inference.predict import predict_to_csv
+    from src.training.train import resolve_model_class
+
+    config = load_train_config(run["config_path"])
+    model_config = load_model_config(config["model"])
+    weights = run["run_dir"] / "weights" / "best.pt"
+    model = resolve_model_class(model_config)(str(weights))
+    imgsz = config.get("imgsz", model_config["input_size"])
+    csv_path = predict_to_csv(model, images, run["run_dir"] / "test_predictions.csv",
+                              settings["conf"], settings["max_det"], imgsz)
+    metrics = score_predictions(csv_path, ground_truths)
+    metrics["source"] = {"predictions": str(csv_path), "weights": str(weights), "imgsz": imgsz, **settings}
+    metrics_path.write_text(json.dumps(metrics, indent=2))
+    return metrics
+
+
+def score_predictions(csv_path: Path, ground_truths: list[dict]) -> dict:
+    """AP50:95 and AP50 per class plus their means, from a predictions CSV."""
+    detections = parse_predictions_csv(csv_path)
+    result = {"per_class": {}}
+    for class_id, name in _CLASS_NAMES.items():
+        if any(g["class_id"] == class_id for g in ground_truths):
+            aps = class_ap(match_class(detections, ground_truths, class_id))
+            result["per_class"][name] = {"ap50_95": float(aps.mean()), "ap50": float(aps[0])}
+    result["map50_95"] = float(np.mean([v["ap50_95"] for v in result["per_class"].values()]))
+    result["map50"] = float(np.mean([v["ap50"] for v in result["per_class"].values()]))
+    return result
+
+
+def step_evaluate(plan: dict, output_root: Path) -> None:
+    images = test_images(plan, output_root)
+    ground_truths = parse_ground_truth_for_images(images)
+    for run in planned_runs(plan, output_root):
+        if not (run["run_dir"] / "train_done.json").exists():
+            print(f"[wait] {run['run_dir'].name} has not finished training; skipped")
+            continue
+        metrics = evaluate_run(run, images, ground_truths, plan["evaluation"])
+        print(f"{run['run_dir'].name}: test mAP50-95 = {metrics['map50_95']:.4f}")
+
+
+# --------------------------------------------------------------------------- summary
+
+
+def mean_std(values: list[float]) -> dict:
+    """Mean and sample std (ddof=1); std is None with fewer than two seeds."""
+    arr = np.array(values, dtype=float)
+    return {"mean": float(arr.mean()), "std": float(arr.std(ddof=1)) if len(arr) > 1 else None, "n": len(arr)}
+
+
+def _completed_by_config(plan: dict, output_root: Path) -> dict[str, list[dict]]:
+    grouped: dict[str, list[dict]] = {}
+    for run in planned_runs(plan, output_root):
+        metrics_path = run["run_dir"] / "test_metrics.json"
+        if metrics_path.exists():
+            grouped.setdefault(run["config_name"], []).append(
+                {**run, "metrics": json.loads(metrics_path.read_text()), "metrics_path": metrics_path}
+            )
+    return grouped
+
+
+def _matches_for(run: dict, ground_truths: list[dict]) -> dict:
+    detections = parse_predictions_csv(run["run_dir"] / "test_predictions.csv")
+    present = {g["class_id"] for g in ground_truths}
+    return {name: match_class(detections, ground_truths, cid) for cid, name in _CLASS_NAMES.items() if cid in present}
+
+
+def summarize_config(runs: list[dict]) -> dict:
+    """Seed statistics for one config's completed runs."""
+    classes = list(runs[0]["metrics"]["per_class"])
+    return {
+        "seeds": [r["seed"] for r in runs],
+        "map50_95": mean_std([r["metrics"]["map50_95"] for r in runs]),
+        "map50": mean_std([r["metrics"]["map50"] for r in runs]),
+        "per_class_ap50_95": {c: mean_std([r["metrics"]["per_class"][c]["ap50_95"] for r in runs]) for c in classes},
+        "sources": [str(r["metrics_path"]) for r in runs],
+    }
+
+
+def _fmt(stat: dict) -> str:
+    if stat["std"] is None:
+        return f"{100 * stat['mean']:.1f} (1 seed)"
+    return f"{100 * stat['mean']:.1f} ± {100 * stat['std']:.1f}"
+
+
+def step_summarize(plan: dict, output_root: Path) -> dict:
+    grouped = _completed_by_config(plan, output_root)
+    if not grouped:
+        raise RuntimeError("no evaluated runs yet; run the train and evaluate steps first")
+    images = test_images(plan, output_root)
+    ground_truths = parse_ground_truth_for_images(images)
+    image_ids = list(range(1, len(images) + 1))
+    boot = plan["bootstrap"]
+    matches = {name: [_matches_for(r, ground_truths) for r in runs] for name, runs in grouped.items()}
+
+    summary = {"test_images": len(images), "configs": {}, "comparisons": []}
+    for name, runs in grouped.items():
+        summary["configs"][name] = {
+            **summarize_config(runs),
+            "bootstrap_ci95_seed_averaged": bootstrap_ap(matches[name], image_ids, boot["replicates"], boot["seed"]),
+        }
+    for comp in plan.get("comparisons") or []:
+        a, b = comp["baseline"], comp["candidate"]
+        if a in matches and b in matches:
+            delta = paired_bootstrap_delta(matches[a], matches[b], image_ids, boot["replicates"], boot["seed"])
+            summary["comparisons"].append({"baseline": a, "candidate": b, "delta_ap50_95": delta})
+
+    out = report_dir(plan, output_root)
+    (out / "summary.json").write_text(json.dumps(summary, indent=2))
+    (out / "summary.md").write_text(render_summary_md(summary))
+    print(render_summary_md(summary))
+    return summary
+
+
+def render_summary_md(summary: dict) -> str:
+    """Markdown tables: seed mean ± std, bootstrap CIs and paired deltas, all in AP percentage points."""
+    classes = list(next(iter(summary["configs"].values()))["per_class_ap50_95"])
+    lines = [f"Test set: {summary['test_images']} held-out images (never used for checkpoint selection).", "",
+             "| config | seeds | mAP50-95 | mAP50 | " + " | ".join(classes) + " |",
+             "|---|---|---|---|" + "---|" * len(classes)]
+    for name, s in summary["configs"].items():
+        per_class = " | ".join(_fmt(s["per_class_ap50_95"][c]) for c in classes)
+        lines.append(f"| {name} | {len(s['seeds'])} | {_fmt(s['map50_95'])} | {_fmt(s['map50'])} | {per_class} |")
+    lines += ["", "Values: AP (%) mean ± sample std over seeds.", "",
+              "Bootstrap 95% CI of AP50-95 (%), test images resampled, seeds averaged:", "",
+              "| config | mean | " + " | ".join(classes) + " |", "|---|---|" + "---|" * len(classes)]
+    for name, s in summary["configs"].items():
+        ci = s["bootstrap_ci95_seed_averaged"]
+        cells = [f"[{100 * ci[k]['ci95'][0]:.1f}, {100 * ci[k]['ci95'][1]:.1f}]" for k in ["mean", *classes]]
+        lines.append(f"| {name} | " + " | ".join(cells) + " |")
+    for comp in summary["comparisons"]:
+        lines += ["", f"Paired bootstrap: {comp['candidate']} − {comp['baseline']} (AP50-95, pp):", "",
+                  "| class | observed Δ | 95% CI | P(Δ ≤ 0) |", "|---|---|---|---|"]
+        for k, d in comp["delta_ap50_95"].items():
+            lines.append(f"| {k} | {100 * d['observed']:+.2f} | [{100 * d['ci95'][0]:+.2f}, {100 * d['ci95'][1]:+.2f}] "
+                         f"| {d['prob_delta_le_0']:.3f} |")
+    lines += ["", "Sources: " + ", ".join(src for s in summary["configs"].values() for src in s["sources"])]
+    return "\n".join(lines) + "\n"
+
+
+# --------------------------------------------------------------------------- package
+
+
+_PACKAGED_RUN_FILES = ("results.csv", "args.yaml", "train_done.json", "test_metrics.json", "test_predictions.csv",
+                       "diagnostics.json")
+
+
+def step_package(plan: dict, output_root: Path, zip_path: Path) -> Path:
+    """Zip reports, split lists/report and per-run result files -- never weights or images."""
+    zip_path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+        for path in sorted(report_dir(plan, output_root).rglob("*")):
+            if path.is_file():
+                zf.write(path, path.relative_to(output_root))
+        for path in sorted(split_dir(plan, output_root).glob("*")):
+            if path.suffix in (".txt", ".json", ".yaml"):
+                zf.write(path, path.relative_to(output_root))
+        for run_dir in sorted((output_root / "runs").glob("*")):
+            for name in _PACKAGED_RUN_FILES:
+                if (run_dir / name).exists():
+                    zf.write(run_dir / name, (run_dir / name).relative_to(output_root))
+    print(f"Wrote {zip_path} ({zip_path.stat().st_size / 1e6:.1f} MB)")
+    return zip_path
+
+
+# --------------------------------------------------------------------------- diagnose / CLI
+
+
+def step_diagnose(plan: dict, output_root: Path) -> None:
+    from src.experiments.diagnose import diagnose_runs, plot_figures, render_markdown
+
+    grouped = _completed_by_config(plan, output_root)
+    images = test_images(plan, output_root)
+    train_list = split_dir(plan, output_root) / "train.txt"
+    train_images = [Path(line) for line in train_list.read_text().splitlines() if line.strip()]
+    out = report_dir(plan, output_root)
+    sections = []
+    for name in plan.get("diagnose") or []:
+        if name not in grouped:
+            print(f"[wait] {name} has no evaluated runs; skipped")
+            continue
+        diag = diagnose_runs([r["run_dir"] for r in grouped[name]], images, train_images)
+        (out / f"diagnostics_{name}.json").write_text(json.dumps(diag, indent=2))
+        plot_figures(name, diag, out / "figures")
+        sections.append(render_markdown(name, diag))
+    if sections:
+        (out / "diagnostics.md").write_text("\n".join(sections))
+        print("\n".join(sections))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Run a stage's experiment plan (resumable).")
+    parser.add_argument("--plan", type=Path, required=True)
+    parser.add_argument("--output-root", type=Path, default=Path("outputs"))
+    parser.add_argument("--zip", type=Path, default=None, help="Zip path for the package step.")
+    parser.add_argument("step", choices=[*STEPS, "all"])
+    args = parser.parse_args()
+    plan = load_plan(args.plan)
+    steps = [s for s in STEPS if s != "pilot"] if args.step == "all" else [args.step]
+    for step in steps:
+        print(f"===== {step} =====")
+        if step == "split":
+            materialize_split(plan["split"], split_dir(plan, args.output_root))
+            print((split_dir(plan, args.output_root) / "split_report.json").read_text())
+        elif step == "pilot":
+            step_pilot(plan, args.output_root)
+        elif step == "train":
+            for run in planned_runs(plan, args.output_root):
+                run_training(run["config_path"], run["seed"], args.output_root)
+        elif step == "evaluate":
+            step_evaluate(plan, args.output_root)
+        elif step == "summarize":
+            step_summarize(plan, args.output_root)
+        elif step == "diagnose":
+            step_diagnose(plan, args.output_root)
+        elif step == "package":
+            step_package(plan, args.output_root, args.zip or args.output_root / f"{plan['name']}_results.zip")
+
+
+if __name__ == "__main__":
+    main()

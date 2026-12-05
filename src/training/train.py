@@ -165,6 +165,19 @@ def resolve_data_yaml(config: dict, output_root: Path) -> Path:
     return write_dataset_yaml(dataset_root, output_root / "dataset.yaml")
 
 
+def checkpoint_is_final(last_pt: Path) -> bool:
+    """True if `last_pt` was written at the end of training.
+
+    Ultralytics' strip_optimizer sets `epoch` to -1 in the final checkpoints;
+    resuming such a file fails, which would otherwise happen if Colab
+    disconnected between the end of training and our done-marker write. Only
+    checkpoints this project produced are loaded here.
+    """
+    import torch
+
+    return torch.load(last_pt, map_location="cpu", weights_only=False).get("epoch", 0) == -1
+
+
 def run_training(
     config_path: Path, seed: int | None = None, output_root: Path = Path("outputs"), epochs: int | None = None, name_suffix: str = ""
 ) -> Path:
@@ -184,7 +197,9 @@ def run_training(
     kwargs = build_train_kwargs(config, model_config, data_yaml, project_dir, seed, epochs, name)
     model_cls = resolve_model_class(model_config)
     last = run_dir / "weights" / "last.pt"
-    if last.exists():
+    if last.exists() and checkpoint_is_final(last):
+        print(f"[skip] {name} finished before its done-marker was written")
+    elif last.exists():
         print(f"[resume] {name} from {last}")
         trainer = kwargs.get("trainer")
         model_cls(str(last)).train(resume=True, **({"trainer": trainer} if trainer else {}))

@@ -232,3 +232,15 @@ class TestRunTrainingSkipsFinishedRuns:
         run_dir.mkdir(parents=True)
         (run_dir / "train_done.json").write_text("{}")
         assert run_training(cfg, seed=0, output_root=tmp_path / "out") == run_dir
+
+
+class TestCheckpointIsFinal:
+    def test_detects_final_and_intermediate_checkpoints(self, tmp_path):
+        import torch
+
+        from src.training.train import checkpoint_is_final
+
+        torch.save({"epoch": -1}, tmp_path / "final.pt")
+        torch.save({"epoch": 7}, tmp_path / "mid.pt")
+        assert checkpoint_is_final(tmp_path / "final.pt") is True
+        assert checkpoint_is_final(tmp_path / "mid.pt") is False

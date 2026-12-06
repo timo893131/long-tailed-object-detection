@@ -159,3 +159,45 @@ class TestPipeline:
             "seeds": [0], "map50_95": stat, "map50": stat, "per_class_ap50_95": {"car": stat},
             "bootstrap_ci95_seed_averaged": {"mean": ci, "car": ci}, "sources": ["x"]}}}
         assert "25.0 (1 seed)" in render_summary_md(summary)
+
+
+class TestInferenceVariants:
+    def test_variant_is_scored_summarized_and_packaged(self, workspace):
+        tmp_path, plan = workspace
+        out = tmp_path / "outputs"
+        _fake_training_and_eval(plan, out, {"base": 0.5, "cand": 1.0})
+        plan["inference_variants"] = [{"name": "sl", "base": "base", "sliced": {"tile": 100}}]
+        plan["comparisons"].append({"baseline": "base", "candidate": "sl"})
+        entries = run_plan.inference_variants(plan, out)
+        assert [e["predictions"].name for e in entries] == ["test_predictions_sl.csv"] * 2
+        assert all(e["sliced"] == {"tile": 100} for e in entries)
+        gts = run_plan.parse_ground_truth_for_images(run_plan.test_images(plan, out))
+        for entry in entries:  # pretend sliced inference found everything the base run found
+            entry["predictions"].write_text((entry["run_dir"] / "test_predictions.csv").read_text())
+            entry["metrics_path"].write_text(json.dumps(run_plan.score_predictions(entry["predictions"], gts)))
+
+        summary = step_summarize(plan, out)
+        assert summary["configs"]["sl"]["map50_95"]["mean"] == pytest.approx(summary["configs"]["base"]["map50_95"]["mean"])
+        assert summary["comparisons"][-1]["delta_ap50_95"]["mean"]["observed"] == pytest.approx(0.0)
+        names = zipfile.ZipFile(step_package(plan, out, tmp_path / "z.zip")).namelist()
+        assert "runs/base_seed1/test_metrics_sl.json" in names and "runs/base_seed1/test_predictions_sl.csv" in names
+
+    def test_unknown_base_raises(self, workspace):
+        tmp_path, plan = workspace
+        plan["inference_variants"] = [{"name": "sl", "base": "nope", "sliced": {"tile": 100}}]
+        with pytest.raises(ValueError, match="not in the plan"):
+            run_plan.inference_variants(plan, tmp_path / "outputs")
+
+
+def test_repo_plans_load_and_reference_existing_configs():
+    repo = Path(__file__).resolve().parents[2]
+    for plan_path in sorted((repo / "configs" / "experiments").glob("*.yaml")):
+        plan = load_plan(plan_path)
+        names = {run_plan.load_train_config(r["config"])["name"] for r in plan["runs"]}
+        for variant in plan.get("inference_variants") or []:
+            assert variant["base"] in names
+        evaluated = names | {v["name"] for v in plan.get("inference_variants") or []}
+        for comp in plan.get("comparisons") or []:
+            assert {comp["baseline"], comp["candidate"]} <= evaluated, plan_path.name
+        for name in plan.get("diagnose") or []:
+            assert name in evaluated, plan_path.name

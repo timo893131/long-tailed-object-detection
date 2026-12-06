@@ -24,6 +24,7 @@ _MODEL_CLASS_BY_FAMILY = {"yolo11": YOLO, "yolo26": YOLO, "rtdetr": RTDETR}
 from src.data.prepare_dataset import write_dataset_yaml
 from src.data.split import materialize_split
 from src.losses.class_balanced import class_balanced_weights
+from src.training.train_data import effective_epochs, prepare_train_data
 
 
 def parse_args() -> argparse.Namespace:
@@ -33,6 +34,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output-root", type=Path, default=Path("outputs"), help="Where runs/ and splits/ go.")
     parser.add_argument("--epochs", type=int, default=None, help="Override the config's epochs (timing pilots).")
     parser.add_argument("--name-suffix", default="", help="Appended to the run name, e.g. _pilot.")
+    parser.add_argument(
+        "--scratch-root", type=Path, default=None,
+        help="Where generated training images go (copy-paste); default <output-root>/scratch. Use local disk on Colab.",
+    )
     return parser.parse_args()
 
 
@@ -194,10 +199,31 @@ def readable_checkpoint(last_pt: Path) -> bool:
         return False
 
 
+def prepare_derived_data(
+    config: dict, data_yaml: Path, output_root: Path, scratch_root: Path | None, seed: int | None, name: str
+) -> tuple[Path, dict | None]:
+    """Apply the config's `train_data` (RFS / copy-paste), if any; return the data YAML to train on."""
+    train_data = config.get("train_data")
+    if not train_data:
+        return data_yaml, None
+    if not config.get("split"):
+        raise ValueError("train_data needs a `split:` in the training config (it expands the split's train list)")
+    scratch = (scratch_root or output_root / "scratch") / config["name"]
+    num_classes = len(yaml.safe_load(data_yaml.read_text())["names"])
+    return prepare_train_data(train_data, data_yaml, output_root / "derived" / name, scratch, seed, num_classes)
+
+
 def run_training(
-    config_path: Path, seed: int | None = None, output_root: Path = Path("outputs"), epochs: int | None = None, name_suffix: str = ""
+    config_path: Path, seed: int | None = None, output_root: Path = Path("outputs"), epochs: int | None = None,
+    name_suffix: str = "", scratch_root: Path | None = None,
 ) -> Path:
-    """Train (or resume, or skip if finished) one run; return its run directory."""
+    """Train (or resume, or skip if finished) one run; return its run directory.
+
+    With `train_data` in the config the expanded training list is rebuilt
+    before every start or resume (generated images may live on local disk
+    that a Colab disconnect wipes), and unless `epochs` is given explicitly
+    the epoch count is matched to the baseline's number of iterations.
+    """
     config = load_train_config(config_path)
     model_config = load_model_config(config["model"])
     validate_long_tail_support(model_config, config.get("long_tail", {}))
@@ -210,6 +236,12 @@ def run_training(
         return run_dir
 
     data_yaml = resolve_data_yaml(config, output_root)
+    data_yaml, data_report = prepare_derived_data(config, data_yaml, output_root, scratch_root, seed, name)
+    if data_report is not None:
+        if epochs is None:
+            epochs = effective_epochs(config["epochs"], data_report)
+        run_dir.mkdir(parents=True, exist_ok=True)
+        (run_dir / "train_data_report.json").write_text(json.dumps({**data_report, "epochs": epochs}, indent=2))
     kwargs = build_train_kwargs(config, model_config, data_yaml, project_dir, seed, epochs, name)
     model_cls = resolve_model_class(model_config)
     last = run_dir / "weights" / "last.pt"
@@ -230,7 +262,7 @@ def run_training(
 
 def main() -> None:
     args = parse_args()
-    run_training(args.config, args.seed, args.output_root, args.epochs, args.name_suffix)
+    run_training(args.config, args.seed, args.output_root, args.epochs, args.name_suffix, args.scratch_root)
 
 
 if __name__ == "__main__":

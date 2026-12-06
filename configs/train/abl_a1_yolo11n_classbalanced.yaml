@@ -1,0 +1,18 @@
+# A1 -- A0 + class-balanced loss re-weighting (Cui et al., CVPR 2019).
+# Single change vs A0: the classification loss is re-weighted per class with
+# effective-number weights. This is the project's original long-tail method;
+# A1 re-tests it under the new design (held-out test, 3 seeds, paired bootstrap)
+# because its earlier +0.6-0.7pp came from one seed on the selection set.
+name: abl_a1_yolo11n_classbalanced
+data: ../data/dataset.yaml
+split: ../data/split_s1.yaml
+model: ../models/yolo11.yaml
+epochs: 60
+batch: 16
+long_tail:
+  enabled: true
+  strategy: class_balanced
+  beta: 0.999 # same value as the earlier longtail_lossreweight.yaml, so the old and new results are comparable
+train_overrides:
+  cache: ram
+  workers: 2

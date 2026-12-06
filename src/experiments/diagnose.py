@@ -38,14 +38,14 @@ def _stat(values):
     return {"mean": float(arr.mean()), "std": float(arr.std(ddof=1)) if len(arr) > 1 else None, "n": len(arr)}
 
 
-def diagnose_runs(run_dirs: list[Path], test_images: list[Path], train_images: list[Path]) -> dict:
-    """Aggregate per-seed diagnostics for one config; each run needs test_predictions.csv."""
+def diagnose_runs(prediction_csvs: list[Path], test_images: list[Path], train_images: list[Path]) -> dict:
+    """Aggregate per-seed diagnostics for one config from its seeds' test-set prediction CSVs."""
     test_gts = parse_ground_truth_for_images(test_images)
     per_seed = []
-    for run_dir in run_dirs:
-        dets = parse_predictions_csv(run_dir / "test_predictions.csv")
+    for csv_path in prediction_csvs:
+        dets = parse_predictions_csv(csv_path)
         per_seed.append({
-            "run": run_dir.name,
+            "run": csv_path.parent.name,
             "size_ap": size_stratified_ap(dets, test_gts, _CLASS_NAMES),
             "errors": error_breakdown(dets, test_gts, _CLASS_NAMES),
         })
@@ -63,7 +63,8 @@ def diagnose_runs(run_dirs: list[Path], test_images: list[Path], train_images: l
         "count_min_conf": per_seed[0]["errors"]["count_min_conf"],
     }
     return {
-        "runs": [str(r) for r in run_dirs],
+        "runs": [str(p.parent) for p in prediction_csvs],
+        "predictions": [str(p) for p in prediction_csvs],
         "size_stratified_ap": size_ap,
         "errors": errors,
         "size_distribution": {
@@ -100,7 +101,7 @@ def render_markdown(name: str, diag: dict) -> str:
         lines.append(f"| {e} | {_pct(delta)} | {cnt} |")
     lines += ["", "Classification confusions per seed (GT → predicted): "
               + "; ".join(json.dumps(p) for p in diag["errors"]["classification_pairs_gt_to_pred_per_seed"]),
-              "", "Sources: " + ", ".join(f"{r}/test_predictions.csv" for r in diag["runs"])]
+              "", "Sources: " + ", ".join(diag["predictions"])]
     return "\n".join(lines) + "\n"
 
 

@@ -47,6 +47,20 @@
 | A6 | 有效方法組合 | — | 確認效果可疊加 |
 | 確認 | YOLO26s @1280：baseline vs 最佳組合 | — | 確認結論在較大模型上成立（免費 Colab：2 seeds） |
 
+### S2 實作決策（為什麼這樣做）
+
+- **固定梯度步數**：RFS 與 copy-paste 都會讓一個 epoch 變長。若 epoch 數不變，「多訓練了」本身就可能帶來進步，
+  消融就不乾淨。因此這兩種方法會依擴充後的清單長度縮短 epoch 數，讓總步數和 A0 相同
+  （`src/data/sampling.py: matched_epochs`；實際使用的 epoch 數寫在每個 run 的 `train_data_report.json`）。
+- **RFS 以清單實作**：Ultralytics 只建一次 dataset，所以 LVIS 的「每個 epoch 隨機取整」改成用 run 的 seed 取整一次。
+  門檻 t = 0.5：只有 4 類、而且 car 幾乎每張都有，LVIS 原本的 t = 0.001 在這裡完全不會產生重複。
+- **Copy-paste 是離線、以框為單位**：資料只有框沒有遮罩，Ultralytics 內建的 copy-paste 需要 segment。
+  只從訓練清單取物件（不碰 val/test），保持原像素大小（同高度空拍，大小本來就合理），邊緣羽化，
+  貼上位置不得與任何既有框重疊。已知限制：貼上的物件帶著原本的背景、不調整光線，可能出現在屋頂上——這也是消融要量測的。
+- **切片推論自己實作**（`src/inference/sliced.py`，約 100 行）：不新增 SAHI 依賴。960 px 的切片用 imgsz 960 推論，
+  物件等於放大 2 倍；保留一次全圖推論給大物件；合併用逐類別 NMS。不用重訓，所以直接用 A0 的權重評估。
+- **A3 是條件式**：排在 S2 最後。若 S1 的診斷顯示 person 主要是「小」而不是「少」，A3 可以不跑，結果標「未測」。
+
 ## 階段
 
 | 階段 | 程式（本機） | Colab | 回傳 |

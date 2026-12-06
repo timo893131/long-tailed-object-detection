@@ -41,7 +41,8 @@
 - 資料集統計:`python -c "from pathlib import Path; from src.data.class_stats import count_objects_per_class; print(count_objects_per_class(Path('data/content/dataset/labels/train')))"`
 - 跑一個階段的實驗計畫(可中斷續跑;步驟 split|pilot|train|evaluate|summarize|diagnose|package|all):
   `python -m src.experiments.run_plan --plan configs/experiments/s1.yaml --output-root outputs <step>`
-  Colab 上用 `notebooks/colab_runner.ipynb`,輸出放 Google Drive。計畫與理由見 `docs/plan.md`
+  Colab 上用 `notebooks/colab_runner.ipynb`(S1)、`notebooks/colab_s2.ipynb`(S2),輸出放 Google Drive;
+  有 copy-paste 的計畫要加 `--scratch-root <本機磁碟>`。計畫與理由見 `docs/plan.md`
 - 用 Gemini 產生 report 的 Result Analysis 段落(需要 `GEMINI_API_KEY`,
   免費額度、不用綁卡,去 aistudio.google.com 申請):
   `python -m src.analysis.report_generator --metrics <path.json>`

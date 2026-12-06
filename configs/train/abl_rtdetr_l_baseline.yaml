@@ -1,0 +1,17 @@
+# RT-DETR-l baseline under the stage-1 evaluation design (held-out test,
+# val carved from train). Pair with abl_rtdetr_l_classbalanced.yaml.
+# Not in the free-Colab budget (RT-DETR-l has ~12x YOLO11n's parameters, must
+# train without AMP, and was never timed on a T4), so results stay "未測"
+# unless configs/experiments/s3_rtdetr.yaml is run. batch 4 is chosen to fit
+# 960 px without AMP in a 16 GB T4; lower it if Colab reports out-of-memory.
+name: abl_rtdetr_l_baseline
+data: ../data/dataset.yaml
+split: ../data/split_s1.yaml
+model: ../models/rtdetr.yaml
+epochs: 60
+batch: 4
+long_tail:
+  enabled: false
+train_overrides:
+  cache: ram
+  workers: 2

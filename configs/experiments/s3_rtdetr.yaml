@@ -1,0 +1,29 @@
+# Optional: RT-DETR-l with and without its new class-balanced loss.
+# Outside the free-Colab budget (see the configs), so the README reports these
+# as "未測" unless this plan has actually been run.
+name: s3_rtdetr
+split: ../data/split_s1.yaml
+
+runs:
+  - config: ../train/abl_rtdetr_l_baseline.yaml
+    seeds: [0]
+  - config: ../train/abl_rtdetr_l_classbalanced.yaml
+    seeds: [0]
+
+evaluation:
+  conf: 0.001
+  max_det: 300
+
+bootstrap:
+  replicates: 1000
+  seed: 0
+
+comparisons:
+  - {baseline: abl_rtdetr_l_baseline, candidate: abl_rtdetr_l_classbalanced}
+
+benchmark:
+  frames: 95
+  warmup: 10
+  precisions: [fp16, fp32] # the 5090 instability was in FP16 *training* (backward); inference is timed in both
+  configs:
+    - abl_rtdetr_l_baseline

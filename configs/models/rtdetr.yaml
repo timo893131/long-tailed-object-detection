@@ -1,7 +1,7 @@
 # Model selection config consumed by src/training/train.py.
-# RT-DETR's RTDETRDetectionLoss is hardcoded (use_vfl=True, gamma=1.5) and
-# doesn't read model.class_weights, so long_tail.enabled is not supported for
-# this family yet -- see validate_long_tail_support in src/training/train.py.
+# long_tail.enabled works for this family through ClassWeightedRTDETRModel
+# (src/losses/rtdetr_class_weighted.py): the stock RTDETRDetectionLoss ignores
+# model.class_weights. AMP is always disabled for RT-DETR (see train.py).
 family: rtdetr
 scale: l # l | x
 pretrained: true

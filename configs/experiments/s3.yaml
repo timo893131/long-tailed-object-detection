@@ -1,0 +1,55 @@
+# Stage 3: does the YOLO11n conclusion hold on a stronger model, and what does
+# each model cost at inference time on a T4?
+name: s3
+split: ../data/split_s1.yaml
+
+runs:
+  # A0 / A4 belong to stages 1-2 (train: false = evaluated here, never trained);
+  # listed so they can be benchmarked and appear in the same summary.
+  - config: ../train/abl_a0_yolo11n_baseline.yaml
+    seeds: [0, 1, 2]
+    train: false
+  - config: ../train/abl_a4_yolo11n_1280.yaml
+    seeds: [0, 1, 2]
+    train: false
+  - config: ../train/confirm_yolo26s_baseline.yaml
+    seeds: [0, 1] # free-Colab reduction from 3 seeds, decided in the S1 plan
+  # The YOLO26s "best recipe" run is added here only after the S2 paired
+  # comparisons show which single factor (if any) has a CI that excludes 0.
+  # Adding it before seeing S2 would mean choosing on a hunch.
+
+inference_variants:
+  - name: abl_a5_yolo11n_sliced
+    base: abl_a0_yolo11n_baseline
+    sliced: {tile: 960, overlap: 0.25, include_full: true, nms_iou: 0.6}
+
+evaluation:
+  conf: 0.001
+  max_det: 300
+
+bootstrap:
+  replicates: 1000
+  seed: 0
+
+diagnose:
+  - confirm_yolo26s_baseline
+
+comparisons: []
+
+benchmark:
+  frames: 95 # the whole held-out test set
+  warmup: 10
+  precisions: [fp16, fp32]
+  configs:
+    - abl_a0_yolo11n_baseline
+    - abl_a4_yolo11n_1280
+    - abl_a5_yolo11n_sliced
+    - confirm_yolo26s_baseline
+  # RT-DETR-l was the best model of the earlier runs but is not trained here
+  # (out of budget). Its architecture is timed with the published COCO weights
+  # -- latency only, labelled as such in benchmark.md. AMP stays off for
+  # RT-DETR training; FP16 *inference* is timed like the others.
+  architectures:
+    - name: rtdetr_l_architecture
+      weights: rtdetr-l.pt
+      model_config: ../models/rtdetr.yaml

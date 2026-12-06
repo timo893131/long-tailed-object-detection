@@ -227,3 +227,28 @@ class TestStaleAndOwnership:
         run_plan.step_train(plan, tmp_path / "outputs")
         assert all(c == plan["runs"][1]["config"] for c in trained) and len(trained) == 2
         assert "[missing] base_seed0" in capsys.readouterr().out
+
+        for name in (plan.get("benchmark") or {}).get("configs", []):
+            assert name in evaluated, plan_path.name
+
+
+class TestBenchmarkTargets:
+    def test_picks_lowest_seed_and_rejects_unknown(self, workspace):
+        tmp_path, plan = workspace
+        model_cfg = tmp_path / "configs" / "models" / "m.yaml"
+        plan["benchmark"] = {"configs": ["cand"], "frames": 2,
+                             "architectures": [{"name": "arch", "weights": "x.pt", "model_config": model_cfg}]}
+        target, arch = run_plan.benchmark_targets(plan, tmp_path / "outputs")
+        assert target["label"] == "cand" and target["weights"].endswith("cand_seed0/weights/best.pt")
+        assert target["imgsz"] == 192 and target["note"] == "trained run cand_seed0"
+        assert arch["label"] == "arch" and arch["note"].startswith("latency only")
+        plan["benchmark"]["configs"] = ["nope"]
+        with pytest.raises(ValueError, match="nope"):
+            run_plan.benchmark_targets(plan, tmp_path / "outputs")
+
+    def test_render_names_hardware(self):
+        md = run_plan.render_benchmark_md({
+            "environment": {"gpu": "Tesla T4", "cpu": "x86_64", "torch": "2.8", "cuda": "12.6", "ultralytics": "8.4"},
+            "frames": 50, "rows": [{"config": "a", "precision": "fp16", "imgsz": 960, "mean_ms": 12.0, "p50_ms": 11.0,
+                                    "p90_ms": 14.0, "fps": 83.3, "note": "latency only", "half_actual": True}]})
+        assert "Tesla T4" in md and "| a | fp16 (fp16) | 960 | 12.0 | 11.0 | 14.0 | 83.3 | latency only |" in md

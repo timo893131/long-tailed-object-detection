@@ -57,9 +57,13 @@ def test_benchmark_names_hardware(tmp_path):
     path = tmp_path / "s3" / "reports" / "s3" / "benchmark.json"
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps({"environment": {"gpu": "Tesla T4", "cpu": "x"}, "rows": [
-        {"config": "a", "precision": "fp16", "imgsz": 960, "mean_ms": 9.5, "p90_ms": 11.0, "fps": 105.3}]}))
+        {"config": "a", "precision": "fp16", "imgsz": 960, "mean_ms": 9.5, "p90_ms": 11.0, "fps": 105.3,
+         "half_actual": True, "note": "trained run a_seed0"},
+        {"config": "arch", "precision": "fp32", "imgsz": 960, "mean_ms": 20.0, "p90_ms": 21.0, "fps": 50.0,
+         "half_actual": False, "note": "latency only: published weights"}]}))
     table = render_tables(tmp_path)["benchmark"]
-    assert "Tesla T4" in table and "| a | fp16 | 960 | 9.5 | 11.0 | 105.3 |" in table
+    assert "Tesla T4" in table and "| a | fp16（fp16） | 960 | 9.5 | 11.0 | 105.3 | 本資料集訓練 |" in table
+    assert "| arch | fp32（fp32） | 960 | 20.0 | 21.0 | 50.0 | 官方 COCO 權重，只量延遲 |" in table
 
 
 def test_replace_blocks_requires_markers():

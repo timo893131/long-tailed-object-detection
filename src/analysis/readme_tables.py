@@ -102,10 +102,12 @@ def benchmark_table(results: Path, plan: str) -> str:
     env = data["environment"]
     hardware = env["gpu"] or f"CPU（{env['cpu']}）——不是 T4 數字"
     lines = [f"硬體：{hardware}；batch 1，影像預先解碼，計時 `predict()` 端到端（前處理＋推論＋NMS）。", "",
-             "| 設定 | 精度 | imgsz | 平均 ms | p90 ms | FPS |", "|---|---|---|---|---|---|"]
+             "| 設定 | 精度（實際） | imgsz | 平均 ms | p90 ms | FPS | 權重 |", "|---|---|---|---|---|---|---|"]
     for r in data["rows"]:
-        lines.append(f"| {r['config']} | {r['precision']} | {r['imgsz']} | {r['mean_ms']:.1f} | {r['p90_ms']:.1f} "
-                     f"| {r['fps']:.1f} |")
+        actual = {True: "fp16", False: "fp32", None: "?"}[r.get("half_actual")]
+        weights = "官方 COCO 權重，只量延遲" if str(r.get("note", "")).startswith("latency only") else "本資料集訓練"
+        lines.append(f"| {r['config']} | {r['precision']}（{actual}） | {r['imgsz']} | {r['mean_ms']:.1f} "
+                     f"| {r['p90_ms']:.1f} | {r['fps']:.1f} | {weights} |")
     return "\n".join(lines + ["", _sources_line({files[-1]})])
 
 

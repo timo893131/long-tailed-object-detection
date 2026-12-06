@@ -123,7 +123,7 @@ AP50-95（%），獨立測試集，seed 平均 ± 樣本標準差；Δ 為配對
 來源：尚無結果檔。
 <!-- table:rtdetr:end -->
 
-**推論效率**（T4，含切片推論的速度代價）：
+**推論效率**（T4，含切片推論的速度代價；RT-DETR-l 在新設計下沒有訓練，用官方 COCO 權重量架構延遲，並在表中標明）：
 
 <!-- table:benchmark:start -->
 T4 延遲：未測（還沒有 `reports/s3/benchmark.json`）。
@@ -206,6 +206,7 @@ python -m src.analysis.readme_tables --results results   # 把解壓後的結果
 | 切片推論自己寫 | 約 120 行，不新增依賴；可以完整說明合併規則 | 沒有 SAHI 的框合併（NMM），A5 若沒效，結論只限於這個簡單版本 |
 | 長尾權重走官方擴充點 | `compute_class_weights` 是 Ultralytics 設計好的 hook，不 monkeypatch 內部函式 | 必須注意 `cls_pw=0` 會讓整段邏輯被跳過（已自動處理） |
 | 不支援的設定直接報錯 | 例如 RT-DETR 原本不吃類別權重，與其「看起來有開、其實沒效」，不如拋錯 | — |
+| 測速每種精度重新載入模型、記錄實際精度 | 部分 Ultralytics 版本會沿用第一次的 FP16 設定，CPU 也會靜默降成 FP32 | 多花幾秒載入模型 |
 | 結果表由程式產生 | 數字只能來自結果檔並標出處；沒跑的寫「未測」 | README 要等 Colab 結果回來才會有新數字 |
 
 ## 11. 限制

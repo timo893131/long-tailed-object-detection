@@ -24,6 +24,7 @@ from src.evaluation.matching import class_ap, match_class
 from src.training.train import load_model_config, load_train_config, run_name, run_training
 
 STEPS = ("split", "pilot", "train", "evaluate", "summarize", "diagnose", "package")
+OPTIONAL_STEPS = ("pilot",)  # not part of `all`: run explicitly
 
 
 def load_plan(plan_path: Path) -> dict:
@@ -51,17 +52,43 @@ def report_dir(plan: dict, output_root: Path) -> Path:
 
 
 def planned_runs(plan: dict, output_root: Path) -> list[dict]:
-    """One entry per (config, seed): name, config name, run dir, train config path."""
+    """One entry per (config, seed): name, config name, run dir, train config path, result paths."""
     runs = []
     for run in plan.get("runs", []):
         config = load_train_config(run["config"])
         for seed in run["seeds"]:
-            name = run_name(config, seed)
+            run_dir = output_root / "runs" / run_name(config, seed)
             runs.append(
-                {"config_path": run["config"], "config_name": config["name"], "seed": seed,
-                 "run_dir": output_root / "runs" / name}
+                {"config_path": run["config"], "config_name": config["name"], "seed": seed, "run_dir": run_dir,
+                 "predictions": run_dir / "test_predictions.csv", "metrics_path": run_dir / "test_metrics.json",
+                 "sliced": None, "train": run.get("train", True)}
             )
     return runs
+
+
+def inference_variants(plan: dict, output_root: Path) -> list[dict]:
+    """Inference-only variants (e.g. A5 sliced inference) of trained runs: no extra training.
+
+    Each plan entry {name, base, sliced} yields one evaluation entry per seed
+    of the `base` config, whose predictions/metrics sit next to the base run's
+    as test_predictions_<name>.csv / test_metrics_<name>.json.
+    """
+    base_runs = planned_runs(plan, output_root)
+    entries = []
+    for variant in plan.get("inference_variants") or []:
+        bases = [r for r in base_runs if r["config_name"] == variant["base"]]
+        if not bases:
+            raise ValueError(f"inference variant {variant['name']!r}: base {variant['base']!r} is not in the plan's runs")
+        for base in bases:
+            entries.append({**base, "config_name": variant["name"], "sliced": dict(variant["sliced"]),
+                            "predictions": base["run_dir"] / f"test_predictions_{variant['name']}.csv",
+                            "metrics_path": base["run_dir"] / f"test_metrics_{variant['name']}.json"})
+    return entries
+
+
+def evaluation_entries(plan: dict, output_root: Path) -> list[dict]:
+    """Everything that gets scored on the test set: trained runs, then inference variants."""
+    return planned_runs(plan, output_root) + inference_variants(plan, output_root)
 
 
 def test_images(plan: dict, output_root: Path) -> list[Path]:
@@ -136,11 +163,24 @@ def step_pilot(plan: dict, output_root: Path) -> dict:
 # --------------------------------------------------------------------------- evaluation
 
 
+def _same_evaluation(source: dict, run: dict, settings: dict) -> bool:
+    return (source.get("sliced") == run["sliced"] and source.get("conf") == settings["conf"]
+            and source.get("max_det") == settings["max_det"])
+
+
 def evaluate_run(run: dict, images: list[Path], ground_truths: list[dict], settings: dict) -> dict:
-    """Predict on the held-out test images with best.pt, then score; skipped if already done."""
-    metrics_path = run["run_dir"] / "test_metrics.json"
+    """Predict on the held-out test images with best.pt, then score.
+
+    Skipped if already done with the same settings; if the plan's evaluation
+    or slicing settings changed since, the stale result is recomputed rather
+    than reported under the new settings.
+    """
+    metrics_path = run["metrics_path"]
     if metrics_path.exists():
-        return json.loads(metrics_path.read_text())
+        existing = json.loads(metrics_path.read_text())
+        if _same_evaluation(existing.get("source", {}), run, settings):
+            return existing
+        print(f"[re-evaluate] {metrics_path.name} in {run['run_dir'].name} was made with other settings")
     from src.inference.predict import predict_to_csv
     from src.training.train import resolve_model_class
 
@@ -149,10 +189,11 @@ def evaluate_run(run: dict, images: list[Path], ground_truths: list[dict], setti
     weights = run["run_dir"] / "weights" / "best.pt"
     model = resolve_model_class(model_config)(str(weights))
     imgsz = config.get("imgsz", model_config["input_size"])
-    csv_path = predict_to_csv(model, images, run["run_dir"] / "test_predictions.csv",
-                              settings["conf"], settings["max_det"], imgsz)
+    csv_path = predict_to_csv(model, images, run["predictions"], settings["conf"], settings["max_det"], imgsz,
+                              run["sliced"])
     metrics = score_predictions(csv_path, ground_truths)
-    metrics["source"] = {"predictions": str(csv_path), "weights": str(weights), "imgsz": imgsz, **settings}
+    metrics["source"] = {"predictions": str(csv_path), "weights": str(weights), "imgsz": imgsz,
+                         "sliced": run["sliced"], **settings}
     metrics_path.write_text(json.dumps(metrics, indent=2))
     return metrics
 
@@ -170,15 +211,27 @@ def score_predictions(csv_path: Path, ground_truths: list[dict]) -> dict:
     return result
 
 
+def step_train(plan: dict, output_root: Path, scratch_root: Path | None = None) -> None:
+    """Train every planned run; runs marked `train: false` (owned by an earlier stage) are only checked."""
+    for run in planned_runs(plan, output_root):
+        if not run["train"]:
+            if not (run["run_dir"] / "train_done.json").exists():
+                print(f"[missing] {run['run_dir'].name} belongs to an earlier stage and has not finished; "
+                      "finish it with that stage's notebook (this plan will not train it, to avoid two "
+                      "sessions writing the same run)")
+            continue
+        run_training(run["config_path"], run["seed"], output_root, scratch_root=scratch_root)
+
+
 def step_evaluate(plan: dict, output_root: Path) -> None:
     images = test_images(plan, output_root)
     ground_truths = parse_ground_truth_for_images(images)
-    for run in planned_runs(plan, output_root):
+    for run in evaluation_entries(plan, output_root):
         if not (run["run_dir"] / "train_done.json").exists():
             print(f"[wait] {run['run_dir'].name} has not finished training; skipped")
             continue
         metrics = evaluate_run(run, images, ground_truths, plan["evaluation"])
-        print(f"{run['run_dir'].name}: test mAP50-95 = {metrics['map50_95']:.4f}")
+        print(f"{run['config_name']} ({run['run_dir'].name}): test mAP50-95 = {metrics['map50_95']:.4f}")
 
 
 # --------------------------------------------------------------------------- summary
@@ -192,17 +245,16 @@ def mean_std(values: list[float]) -> dict:
 
 def _completed_by_config(plan: dict, output_root: Path) -> dict[str, list[dict]]:
     grouped: dict[str, list[dict]] = {}
-    for run in planned_runs(plan, output_root):
-        metrics_path = run["run_dir"] / "test_metrics.json"
-        if metrics_path.exists():
+    for run in evaluation_entries(plan, output_root):
+        if run["metrics_path"].exists():
             grouped.setdefault(run["config_name"], []).append(
-                {**run, "metrics": json.loads(metrics_path.read_text()), "metrics_path": metrics_path}
+                {**run, "metrics": json.loads(run["metrics_path"].read_text())}
             )
     return grouped
 
 
 def _matches_for(run: dict, ground_truths: list[dict]) -> dict:
-    detections = parse_predictions_csv(run["run_dir"] / "test_predictions.csv")
+    detections = parse_predictions_csv(run["predictions"])
     present = {g["class_id"] for g in ground_truths}
     return {name: match_class(detections, ground_truths, cid) for cid, name in _CLASS_NAMES.items() if cid in present}
 
@@ -286,7 +338,8 @@ def render_summary_md(summary: dict) -> str:
 
 
 _PACKAGED_RUN_FILES = ("results.csv", "args.yaml", "train_done.json", "test_metrics.json", "test_predictions.csv",
-                       "diagnostics.json")
+                       "diagnostics.json", "train_data_report.json")
+_PACKAGED_RUN_PATTERNS = ("test_metrics_*.json", "test_predictions_*.csv", "benchmark*.json")
 
 
 def step_package(plan: dict, output_root: Path, zip_path: Path) -> Path:
@@ -300,9 +353,10 @@ def step_package(plan: dict, output_root: Path, zip_path: Path) -> Path:
             if path.suffix in (".txt", ".json", ".yaml"):
                 zf.write(path, path.relative_to(output_root))
         for run_dir in sorted((output_root / "runs").glob("*")):
-            for name in _PACKAGED_RUN_FILES:
-                if (run_dir / name).exists():
-                    zf.write(run_dir / name, (run_dir / name).relative_to(output_root))
+            files = [run_dir / name for name in _PACKAGED_RUN_FILES if (run_dir / name).exists()]
+            files += sorted(f for pattern in _PACKAGED_RUN_PATTERNS for f in run_dir.glob(pattern))
+            for path in files:
+                zf.write(path, path.relative_to(output_root))
     print(f"Wrote {zip_path} ({zip_path.stat().st_size / 1e6:.1f} MB)")
     return zip_path
 
@@ -323,7 +377,7 @@ def step_diagnose(plan: dict, output_root: Path) -> None:
         if name not in grouped:
             print(f"[wait] {name} has no evaluated runs; skipped")
             continue
-        diag = diagnose_runs([r["run_dir"] for r in grouped[name]], images, train_images)
+        diag = diagnose_runs([r["predictions"] for r in grouped[name]], images, train_images)
         (out / f"diagnostics_{name}.json").write_text(json.dumps(diag, indent=2))
         plot_figures(name, diag, out / "figures")
         sections.append(render_markdown(name, diag))
@@ -337,10 +391,12 @@ def main() -> None:
     parser.add_argument("--plan", type=Path, required=True)
     parser.add_argument("--output-root", type=Path, default=Path("outputs"))
     parser.add_argument("--zip", type=Path, default=None, help="Zip path for the package step.")
+    parser.add_argument("--scratch-root", type=Path, default=None,
+                        help="Local disk for generated training images (copy-paste); default <output-root>/scratch.")
     parser.add_argument("step", choices=[*STEPS, "all"])
     args = parser.parse_args()
     plan = load_plan(args.plan)
-    steps = [s for s in STEPS if s != "pilot"] if args.step == "all" else [args.step]
+    steps = [s for s in STEPS if s not in OPTIONAL_STEPS] if args.step == "all" else [args.step]
     for step in steps:
         print(f"===== {step} =====")
         if step == "split":
@@ -349,8 +405,7 @@ def main() -> None:
         elif step == "pilot":
             step_pilot(plan, args.output_root)
         elif step == "train":
-            for run in planned_runs(plan, args.output_root):
-                run_training(run["config_path"], run["seed"], args.output_root)
+            step_train(plan, args.output_root, args.scratch_root)
         elif step == "evaluate":
             step_evaluate(plan, args.output_root)
         elif step == "summarize":

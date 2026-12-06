@@ -45,6 +45,8 @@
   `python -m src.experiments.run_plan --plan configs/experiments/s1.yaml --output-root outputs <step>`
   Colab 上用 `notebooks/colab_runner.ipynb`(S1)、`notebooks/colab_s2.ipynb`(S2)、`notebooks/colab_s3.ipynb`(S3),輸出放 Google Drive;
   有 copy-paste 的計畫要加 `--scratch-root <本機磁碟>`。計畫與理由見 `docs/plan.md`
+- 把 Colab 回傳的 zip 解壓到 `results/s<k>/` 後,更新 README 結果表(不可手填數字):
+  `python -m src.analysis.readme_tables --results results`
 - 用 Gemini 產生 report 的 Result Analysis 段落(需要 `GEMINI_API_KEY`,
   免費額度、不用綁卡,去 aistudio.google.com 申請):
   `python -m src.analysis.report_generator --metrics <path.json>`

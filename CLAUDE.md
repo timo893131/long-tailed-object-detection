@@ -31,8 +31,10 @@
   (同樣模式的 config 還有 `longtail_lossreweight.yaml`[YOLO11n]、`longtail_yolo26m.yaml`)
 - 訓練(baseline,無長尾處理):`python -m src.training.train --config configs/train/baseline_yolo26s.yaml`
   (YOLO11n 版是 `baseline.yaml`)
-- 訓練(RT-DETR,目前只有 baseline,長尾未實作會直接拋錯):
+- 訓練(RT-DETR baseline / 長尾版,長尾版結果尚未在 GPU 上跑過):
   `python -m src.training.train --config configs/train/baseline_rtdetr.yaml`
+  (`abl_rtdetr_l_classbalanced.yaml` 是同切分下的長尾版)
+- T4 測速(端到端延遲/FPS,batch 1):`python -m src.experiments.run_plan --plan configs/experiments/s3.yaml --output-root <dir> benchmark`
 - 推論/產生 submission CSV:
   `python -m src.inference.predict --weights <ckpt> --model-config configs/models/<家族>.yaml --images <dir>`
   (`--model-config` 決定載入 `YOLO` 還是 `RTDETR` 類別,跟 `train.py` 共用同一套判斷邏輯)
@@ -41,7 +43,7 @@
 - 資料集統計:`python -c "from pathlib import Path; from src.data.class_stats import count_objects_per_class; print(count_objects_per_class(Path('data/content/dataset/labels/train')))"`
 - 跑一個階段的實驗計畫(可中斷續跑;步驟 split|pilot|train|evaluate|summarize|diagnose|package|all):
   `python -m src.experiments.run_plan --plan configs/experiments/s1.yaml --output-root outputs <step>`
-  Colab 上用 `notebooks/colab_runner.ipynb`(S1)、`notebooks/colab_s2.ipynb`(S2),輸出放 Google Drive;
+  Colab 上用 `notebooks/colab_runner.ipynb`(S1)、`notebooks/colab_s2.ipynb`(S2)、`notebooks/colab_s3.ipynb`(S3),輸出放 Google Drive;
   有 copy-paste 的計畫要加 `--scratch-root <本機磁碟>`。計畫與理由見 `docs/plan.md`
 - 用 Gemini 產生 report 的 Result Analysis 段落(需要 `GEMINI_API_KEY`,
   免費額度、不用綁卡,去 aistudio.google.com 申請):
@@ -129,10 +131,12 @@
   `ultralytics.models.yolo.detect.DetectionTrainer.compute_class_weights`
   接進去,且必須把 `cls_pw` 設成非 0,否則 Ultralytics 內建的早退邏輯會整個
   跳過 class weight 計算(`long_tail.enabled: true` 的 config 會觸發這個
-  路徑,不用手動設定 `cls_pw`)。**RT-DETR 還不支援長尾**——
-  `RTDETRDetectionModel.init_criterion()` 寫死用 `RTDETRDetectionLoss`,
-  不讀 `model.class_weights`,對 RT-DETR 開 `long_tail.enabled: true` 會被
-  `validate_long_tail_support()` 直接拋 `NotImplementedError`
+  路徑,不用手動設定 `cls_pw`)。**RT-DETR 的長尾**另外接:原生
+  `RTDETRDetectionModel.init_criterion()` 寫死 `RTDETRDetectionLoss`、不讀
+  `model.class_weights`,`RTDETRTrainer.get_class_counts` 也回傳空的(會靜默跳過),
+  所以 `build_long_tail_trainer(family="rtdetr")` 換成
+  `src/losses/rtdetr_class_weighted.py` 的 `ClassWeightedRTDETRModel`。
+  這個類別會被 pickle 進 checkpoint,載入那些 `.pt` 需要 repo 在 Python path 上
 - **RT-DETR 在這台機器(RTX 5090)必須關掉 AMP**,否則 backward pass 會
   穩定重現 `CUBLAS_STATUS_INTERNAL_ERROR`(RT-DETR 的 deformable
   attention/`grid_sample` 在 FP16 不穩定)。`should_disable_amp()` 已經

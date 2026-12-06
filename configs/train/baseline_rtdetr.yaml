@@ -1,5 +1,5 @@
-# RT-DETR baseline (no long-tail -- not supported for this family yet, see
-# configs/models/rtdetr.yaml). Gives the transformer-based architecture
+# RT-DETR baseline on the original train/val layout (the earlier experiments in
+# reports/experiment_log.md). Gives the transformer-based architecture
 # comparison point alongside the YOLO11/YOLO26 family.
 name: baseline_rtdetr
 data: ../data/dataset.yaml

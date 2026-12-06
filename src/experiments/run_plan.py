@@ -3,7 +3,7 @@
     python -m src.experiments.run_plan --plan configs/experiments/s1.yaml \
         --output-root /content/drive/MyDrive/ltod/outputs <step>
 
-Steps: split | pilot | train | evaluate | summarize | diagnose | package | all.
+Steps: split | pilot | train | evaluate | summarize | diagnose | benchmark | package | all.
 Every step skips work whose output already exists, so after a disconnect the
 same cell can simply be re-run. Every number written to a report carries the
 path of the result file it came from.
@@ -23,8 +23,8 @@ from src.evaluation.map_eval import _CLASS_NAMES, parse_ground_truth_for_images,
 from src.evaluation.matching import class_ap, match_class
 from src.training.train import load_model_config, load_train_config, run_name, run_training
 
-STEPS = ("split", "pilot", "train", "evaluate", "summarize", "diagnose", "package")
-OPTIONAL_STEPS = ("pilot",)  # not part of `all`: run explicitly
+STEPS = ("split", "pilot", "train", "evaluate", "summarize", "diagnose", "benchmark", "package")
+OPTIONAL_STEPS = ("pilot", "benchmark")  # not part of `all`: run explicitly (need a GPU to mean anything)
 
 
 def load_plan(plan_path: Path) -> dict:
@@ -334,6 +334,67 @@ def render_summary_md(summary: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+# --------------------------------------------------------------------------- benchmark
+
+
+def benchmark_targets(plan: dict, output_root: Path) -> list[dict]:
+    """The lowest-seed evaluation entry of every config/variant named under plan.benchmark.configs."""
+    entries = evaluation_entries(plan, output_root)
+    targets = []
+    for name in plan["benchmark"]["configs"]:
+        matching = sorted((e for e in entries if e["config_name"] == name), key=lambda e: e["seed"])
+        if not matching:
+            raise ValueError(f"benchmark: {name!r} is not a run or inference variant of this plan")
+        targets.append(matching[0])
+    return targets
+
+
+def step_benchmark(plan: dict, output_root: Path) -> dict:
+    """Latency/FPS on the test frames for each configured model and precision; skips untrained runs."""
+    import cv2
+
+    from src.inference.benchmark import environment, time_model
+    from src.training.train import resolve_model_class
+
+    settings = plan["benchmark"]
+    frames = [cv2.imread(str(p), cv2.IMREAD_COLOR) for p in test_images(plan, output_root)[: settings["frames"]]]
+    env = environment()
+    if env["gpu"] is None:
+        print("[warn] no GPU visible: these latencies are CPU numbers and are labelled as such")
+    rows = []
+    for target in benchmark_targets(plan, output_root):
+        weights = target["run_dir"] / "weights" / "best.pt"
+        if not weights.exists():
+            print(f"[wait] {weights} missing; {target['config_name']} not benchmarked")
+            continue
+        config = load_train_config(target["config_path"])
+        model_config = load_model_config(config["model"])
+        model = resolve_model_class(model_config)(str(weights))
+        imgsz = config.get("imgsz", model_config["input_size"])
+        for precision in settings.get("precisions", ["fp16", "fp32"]):
+            stats = time_model(model, frames, imgsz, precision == "fp16", settings.get("warmup", 10), target["sliced"])
+            rows.append({"config": target["config_name"], "precision": precision, "weights": str(weights), **stats})
+            print(f"{target['config_name']} {precision}: {stats['mean_ms']:.1f} ms/frame, {stats['fps']:.1f} FPS")
+    result = {"environment": env, "frames": len(frames), "rows": rows}
+    out = report_dir(plan, output_root)
+    (out / "benchmark.json").write_text(json.dumps(result, indent=2))
+    (out / "benchmark.md").write_text(render_benchmark_md(result))
+    return result
+
+
+def render_benchmark_md(result: dict) -> str:
+    env = result["environment"]
+    lines = [f"Hardware: {env['gpu'] or 'CPU only (' + env['cpu'] + ')'}; torch {env['torch']}, CUDA {env['cuda']}, "
+             f"ultralytics {env['ultralytics']}. Batch 1, {result['frames']} test frames decoded in memory, "
+             "end-to-end predict() (pre-process + forward + NMS).", "",
+             "| config | precision | imgsz | mean ms | p50 ms | p90 ms | FPS |", "|---|---|---|---|---|---|---|"]
+    for r in result["rows"]:
+        lines.append(f"| {r['config']} | {r['precision']} | {r['imgsz']} | {r['mean_ms']:.1f} | {r['p50_ms']:.1f} "
+                     f"| {r['p90_ms']:.1f} | {r['fps']:.1f} |")
+    lines += ["", "Source: benchmark.json (same folder)"]
+    return "\n".join(lines) + "\n"
+
+
 # --------------------------------------------------------------------------- package
 
 
@@ -412,6 +473,8 @@ def main() -> None:
             step_summarize(plan, args.output_root)
         elif step == "diagnose":
             step_diagnose(plan, args.output_root)
+        elif step == "benchmark":
+            step_benchmark(plan, args.output_root)
         elif step == "package":
             step_package(plan, args.output_root, args.zip or args.output_root / f"{plan['name']}_results.zip")
 

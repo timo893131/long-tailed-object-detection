@@ -121,6 +121,30 @@ class TestBuildLongTailTrainer:
         expected = class_balanced_weights([23275, 1345, 3363, 5348], beta=0.999)
         np.testing.assert_allclose(result, expected, rtol=1e-6)
 
+    def test_rtdetr_trainer_counts_classes_and_builds_weighted_model(self):
+        from ultralytics.models.rtdetr.train import RTDETRTrainer
+        from ultralytics.models.yolo.detect import DetectionTrainer
+
+        from src.losses.rtdetr_class_weighted import ClassWeightedRTDETRModel
+
+        trainer_cls = build_long_tail_trainer(beta=0.999, family="rtdetr")
+        assert issubclass(trainer_cls, RTDETRTrainer)
+        # the stock RTDETRTrainer returns no counts, which would silently skip weighting
+        assert trainer_cls.get_class_counts is DetectionTrainer.get_class_counts
+
+        class Stub(trainer_cls):
+            def __init__(self):
+                from types import SimpleNamespace
+
+                self.args = SimpleNamespace(cls_remap=True)
+                self.data = {"nc": 4, "channels": 3, "names": {i: str(i) for i in range(4)}}
+
+        model = Stub().get_model(cfg="rtdetr-l.yaml", verbose=False)
+        assert isinstance(model, ClassWeightedRTDETRModel)
+        counts = np.array([23275.0, 1345.0, 3363.0, 5348.0], dtype=np.float32)
+        np.testing.assert_allclose(trainer_cls.compute_class_weights(None, counts),
+                                   class_balanced_weights([23275, 1345, 3363, 5348], beta=0.999), rtol=1e-6)
+
 
 class TestResolveModelClass:
     def test_yolo11_family_returns_yolo(self):
@@ -150,9 +174,12 @@ class TestValidateLongTailSupport:
     def test_yolo26_with_long_tail_enabled_does_not_raise(self):
         validate_long_tail_support({"family": "yolo26"}, {"enabled": True})
 
-    def test_rtdetr_with_long_tail_enabled_raises(self):
-        with pytest.raises(NotImplementedError, match="rtdetr"):
-            validate_long_tail_support({"family": "rtdetr"}, {"enabled": True})
+    def test_rtdetr_with_long_tail_enabled_does_not_raise(self):
+        validate_long_tail_support({"family": "rtdetr"}, {"enabled": True})
+
+    def test_unsupported_family_with_long_tail_enabled_raises(self):
+        with pytest.raises(NotImplementedError, match="yolov5"):
+            validate_long_tail_support({"family": "yolov5"}, {"enabled": True})
 
     def test_rtdetr_with_long_tail_disabled_does_not_raise(self):
         validate_long_tail_support({"family": "rtdetr"}, {"enabled": False})

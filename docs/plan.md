@@ -75,6 +75,19 @@
 - **仍存在、會寫進報告的限制**：步數相同的情況下，epoch 數較少的 run 學習率排程的階梯較少（Ultralytics 每個 epoch
   更新一次），`best.pt` 也是從較少次的 val 裡挑。兩者影響方向不明確，但都不會碰到 test。
 
+### S3 實作決策
+
+- **RT-DETR 長尾**：Ultralytics 的 YOLO loss 會把 `model.class_weights` 乘在每個類別的 BCE 上，但 RT-DETR 的
+  `RTDETRDetectionLoss` 完全不讀；`RTDETRTrainer` 甚至不統計類別數量，權重計算會被靜默跳過。
+  `ClassWeightedRTDETRLoss` 用和 YOLO 相同的語意：varifocal（有配對目標時）／focal 的逐元素 loss 沿類別軸乘上 w_c，
+  再做原本的 reduction；權重全為 1 時和原生 loss 完全相同（有測試）。訓練程式和 CPU 上 1 個 epoch 的實跑都驗證過，
+  **GPU 上的結果標「未測」**：RT-DETR-l 參數量約為 YOLO11n 的 12.6 倍（33.0M vs 2.6M）、必須關 AMP，超出免費 Colab 額度。
+  有額度時可跑 `configs/experiments/s3_rtdetr.yaml`。
+- **測速的定義**：batch 1、影像先解碼在記憶體裡、計時 `predict()` 的端到端時間（前處理＋推論＋NMS），丟掉 warm-up，
+  GPU 上每次計時前後都同步。報告一定附上 GPU 型號、精度、套件版本——沒有硬體資訊的延遲數字沒有意義。
+  conf=0.25（部署用門檻），和評估 mAP 用的 0.001 分開。切片推論的成本也一起量，因為「不用重訓」不代表「免費」。
+- **YOLO26s 確認實驗先只跑 baseline**：「最佳組合」要等 S2 的配對比較（信賴區間不含 0）出來才決定，事前選就是憑感覺。
+
 ## 階段
 
 | 階段 | 程式（本機） | Colab | 回傳 |

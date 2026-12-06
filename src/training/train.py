@@ -16,9 +16,10 @@ from pathlib import Path
 import numpy as np
 import yaml
 from ultralytics import RTDETR, YOLO
+from ultralytics.models.rtdetr.train import RTDETRTrainer
 from ultralytics.models.yolo.detect import DetectionTrainer
 
-_LONG_TAIL_SUPPORTED_FAMILIES = ("yolo11", "yolo26")
+_LONG_TAIL_SUPPORTED_FAMILIES = ("yolo11", "yolo26", "rtdetr")
 _MODEL_CLASS_BY_FAMILY = {"yolo11": YOLO, "yolo26": YOLO, "rtdetr": RTDETR}
 
 from src.data.prepare_dataset import write_dataset_yaml
@@ -81,10 +82,9 @@ def resolve_model_class(model_config: dict) -> type:
 def validate_long_tail_support(model_config: dict, long_tail: dict) -> None:
     """Raise if long_tail.enabled is requested for a family without a supported hook.
 
-    build_long_tail_trainer only overrides DetectionTrainer.compute_class_weights,
-    which YOLO11/YOLO26 use. RT-DETR's RTDETRDetectionLoss is hardcoded
-    (use_vfl=True, gamma=1.5 in RTDETRDetectionModel.init_criterion) and doesn't
-    read model.class_weights, so the same override has no effect there.
+    YOLO11/YOLO26 consume model.class_weights in Ultralytics' own loss. RT-DETR's
+    stock RTDETRDetectionLoss ignores them, so build_long_tail_trainer swaps in
+    ClassWeightedRTDETRModel (src/losses/rtdetr_class_weighted.py) for it.
     """
     family = model_config["family"]
     if long_tail.get("enabled") and family not in _LONG_TAIL_SUPPORTED_FAMILIES:
@@ -106,17 +106,46 @@ def should_disable_amp(model_config: dict) -> bool:
     return model_config["family"] == "rtdetr"
 
 
-def build_long_tail_trainer(beta: float) -> type:
-    """Return a DetectionTrainer subclass whose compute_class_weights uses class_balanced_weights(beta=beta)."""
+def _class_balanced_array(class_counts, beta: float) -> np.ndarray:
+    counts = [int(round(n)) for n in class_counts]
+    return np.array(class_balanced_weights(counts, beta=beta), dtype=np.float32)
 
-    class LongTailDetectionTrainer(DetectionTrainer):
+
+def build_long_tail_trainer(beta: float, family: str = "yolo11") -> type:
+    """Trainer subclass whose compute_class_weights uses class_balanced_weights(beta=beta).
+
+    For RT-DETR the trainer also (1) counts classes -- the stock RTDETRTrainer
+    returns no counts, which silently skips weighting -- and (2) builds the
+    class-weighted RT-DETR model so the weights reach the loss.
+    """
+    if family != "rtdetr":
+
+        class LongTailDetectionTrainer(DetectionTrainer):
+            def compute_class_weights(self, class_counts):
+                """Class-balanced (Cui et al., 2019) weights, overriding the built-in inverse-frequency formula."""
+                return _class_balanced_array(class_counts, beta)
+
+        return LongTailDetectionTrainer
+
+    from ultralytics.utils import RANK
+
+    from src.losses.rtdetr_class_weighted import ClassWeightedRTDETRModel
+
+    class LongTailRTDETRTrainer(RTDETRTrainer):
+        get_class_counts = DetectionTrainer.get_class_counts
+
         def compute_class_weights(self, class_counts):
-            """Class-balanced (Cui et al., 2019) weights, overriding the built-in inverse-frequency formula."""
-            counts = [int(round(n)) for n in class_counts]
-            weights = class_balanced_weights(counts, beta=beta)
-            return np.array(weights, dtype=np.float32)
+            return _class_balanced_array(class_counts, beta)
 
-    return LongTailDetectionTrainer
+        def get_model(self, cfg=None, weights=None, verbose=True):
+            model = ClassWeightedRTDETRModel(cfg, nc=self.data["nc"], ch=self.data["channels"],
+                                             verbose=verbose and RANK == -1)
+            model = self.set_model_names_for_load(model)
+            if weights:
+                model.load(weights)
+            return model
+
+    return LongTailRTDETRTrainer
 
 
 _CORE_TRAIN_KEYS = {"data", "epochs", "batch", "imgsz", "project", "name", "seed", "exist_ok", "trainer", "cls_pw", "amp"}
@@ -157,7 +186,7 @@ def build_train_kwargs(
         kwargs["amp"] = False
     long_tail = config.get("long_tail", {})
     if long_tail.get("enabled") and long_tail.get("strategy") == "class_balanced":
-        kwargs["trainer"] = build_long_tail_trainer(beta=long_tail["beta"])
+        kwargs["trainer"] = build_long_tail_trainer(beta=long_tail["beta"], family=model_config["family"])
         kwargs["cls_pw"] = 1.0
     return kwargs
 

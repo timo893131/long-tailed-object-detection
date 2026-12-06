@@ -54,3 +54,16 @@ def test_model_criterion_reads_class_weights():
     assert model.init_criterion().class_weights is None
     model.class_weights = torch.tensor([0.5, 2.0, 1.0, 1.5])
     assert torch.equal(model.init_criterion().class_weights, model.class_weights)
+
+
+def test_weights_set_after_an_early_loss_call_still_reach_the_criterion():
+    """AutoBatch calls model.loss before the trainer sets class_weights; the cached criterion must pick them up."""
+    model = ClassWeightedRTDETRModel("rtdetr-l.yaml", nc=NC, verbose=False)
+    model.criterion = model.init_criterion()  # what an early loss() call leaves behind
+    assert model.criterion.class_weights is None
+    model.class_weights = torch.tensor([0.5, 2.0, 1.0, 1.5])
+    try:
+        model.loss({"img": torch.zeros(1, 3, 64, 64)}, preds=None)
+    except Exception:
+        pass  # the forward on a dummy batch may fail; only the weight refresh before it matters
+    assert torch.equal(model.criterion.class_weights, model.class_weights)

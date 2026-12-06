@@ -24,6 +24,6 @@ comparisons:
 benchmark:
   frames: 95
   warmup: 10
-  precisions: [fp32] # RT-DETR's FP16 path was unstable on the 5090 (training); time FP32 only
+  precisions: [fp16, fp32] # the 5090 instability was in FP16 *training* (backward); inference is timed in both
   configs:
     - abl_rtdetr_l_baseline

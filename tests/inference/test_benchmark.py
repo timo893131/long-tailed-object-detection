@@ -5,7 +5,7 @@ import itertools
 import numpy as np
 import pytest
 
-from src.inference.benchmark import latency_stats, precision_kwargs, time_model
+from src.inference.benchmark import actual_half, latency_stats, precision_kwargs, time_model
 
 
 class FakeModel:
@@ -59,3 +59,17 @@ def test_precision_kwargs_differ_between_fp16_and_fp32():
 def test_no_frames_raises():
     with pytest.raises(ValueError):
         time_model(FakeModel(), [], 960, False, 0)
+
+
+def test_fake_model_has_no_actual_precision():
+    assert actual_half(FakeModel()) is None
+
+
+def test_actual_precision_is_read_from_a_real_predictor():
+    """On CPU Ultralytics silently runs FP32 even when FP16 is requested; the result must say so."""
+    from ultralytics import YOLO
+
+    frames = [np.zeros((64, 64, 3), np.uint8)]
+    for half in (True, False):
+        result = time_model(YOLO("yolo11n.yaml"), frames, imgsz=64, half=half, warmup=0)
+        assert result["half"] is half and result["half_actual"] is False

@@ -44,6 +44,18 @@ def precision_kwargs(half: bool) -> dict:
     return {"half": half}
 
 
+def actual_half(model) -> bool | None:
+    """Precision the predictor really ran in (None if the model has no Ultralytics predictor).
+
+    Requested and actual precision can differ: CPU silently falls back to
+    FP32, and some Ultralytics versions keep the first call's precision for
+    later calls on the same model object.
+    """
+    predictor = getattr(model, "predictor", None)
+    backend = getattr(predictor, "model", None)
+    return None if backend is None else bool(getattr(backend, "fp16", False))
+
+
 def latency_stats(milliseconds: list[float]) -> dict:
     """Mean / median / p90 / max latency in ms and FPS = 1000 / mean."""
     if not milliseconds:
@@ -58,7 +70,8 @@ def time_model(model, frames: list[np.ndarray], imgsz: int, half: bool, warmup: 
     """Latency over `frames` after `warmup` untimed calls; frames are cycled if warmup > len(frames).
 
     conf=0.25 is a deployment threshold (fewer boxes to post-process than the
-    0.001 used for mAP), so it is recorded with the result.
+    0.001 used for mAP), so it is recorded with the result. Pass a freshly
+    loaded model per precision (see step_benchmark) and check `half_actual`.
     """
     if not frames:
         raise ValueError("no frames to time")
@@ -85,8 +98,8 @@ def time_model(model, frames: list[np.ndarray], imgsz: int, half: bool, warmup: 
         run(frame)
         _sync()
         timings.append((clock() - start) * 1000.0)
-    return {**latency_stats(timings), "imgsz": imgsz, "half": half, "conf": conf, "batch": 1,
-            "warmup": warmup, "sliced": sliced}
+    return {**latency_stats(timings), "imgsz": imgsz, "half": half, "half_actual": actual_half(model),
+            "conf": conf, "batch": 1, "warmup": warmup, "sliced": sliced}
 
 
 class _PrecisionModel:

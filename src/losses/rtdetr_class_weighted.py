@@ -72,7 +72,18 @@ def _focal_elementwise(pred, label, gamma: float, alpha) -> torch.Tensor:
 
 
 class ClassWeightedRTDETRModel(RTDETRDetectionModel):
-    """RT-DETR whose criterion reads `self.class_weights` (set by the trainer before the first loss call)."""
+    """RT-DETR whose criterion uses `self.class_weights` at every loss call.
+
+    The weights are refreshed on each call, not only when the criterion is
+    built: AutoBatch (batch: -1) calls model.loss *before* the trainer sets
+    class_weights, and the stock model caches that first criterion forever,
+    which would train an unweighted model labelled class-balanced.
+    """
+
+    def loss(self, batch, preds=None):
+        if getattr(self, "criterion", None) is not None:
+            self.criterion.class_weights = getattr(self, "class_weights", None)
+        return super().loss(batch, preds)
 
     def init_criterion(self):
         nc = getattr(self, "nc", None) or self.yaml["nc"]  # the trainer sets .nc; the yaml holds it before that

@@ -1,4 +1,4 @@
-ultralytics>=8.3.0
+ultralytics>=8.4.175,<8.5 # cls_pw/set_class_weights and quantize-aware predictor setup; verified on 8.4.228
 torch>=2.8.0
 torchvision>=0.23.0
 opencv-python>=4.10.0

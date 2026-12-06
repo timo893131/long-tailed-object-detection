@@ -359,12 +359,13 @@ def benchmark_targets(plan: dict, output_root: Path) -> list[dict]:
         model_config = load_model_config(config["model"])
         targets.append({"label": name, "weights": str(entry["run_dir"] / "weights" / "best.pt"),
                         "model_config": model_config, "imgsz": config.get("imgsz", model_config["input_size"]),
-                        "sliced": entry["sliced"], "note": f"trained run {entry['run_dir'].name}"})
+                        "sliced": entry["sliced"], "note": f"trained run {entry['run_dir'].name}",
+                        "run_dir": entry["run_dir"]})
     for arch in plan["benchmark"].get("architectures", []):
         model_config = load_model_config(arch["model_config"])
         targets.append({"label": arch["name"], "weights": arch["weights"], "model_config": model_config,
                         "imgsz": arch.get("imgsz", model_config["input_size"]), "sliced": None,
-                        "note": "latency only: published weights, not trained on this dataset"})
+                        "note": "latency only: published weights, not trained on this dataset", "run_dir": None})
     return targets
 
 
@@ -376,18 +377,22 @@ def step_benchmark(plan: dict, output_root: Path) -> dict:
     from src.training.train import resolve_model_class
 
     settings = plan["benchmark"]
-    frames = [cv2.imread(str(p), cv2.IMREAD_COLOR) for p in test_images(plan, output_root)[: settings["frames"]]]
+    paths = test_images(plan, output_root)[: settings["frames"]]
+    frames = [cv2.imread(str(p), cv2.IMREAD_COLOR) for p in paths]
+    unreadable = [str(p) for p, f in zip(paths, frames) if f is None]
+    if unreadable:
+        raise FileNotFoundError(f"cannot read {len(unreadable)} test frames, e.g. {unreadable[0]}")
     env = environment()
     if env["gpu"] is None:
         print("[warn] no GPU visible: these latencies are CPU numbers and are labelled as such")
     rows = []
     for target in benchmark_targets(plan, output_root):
-        is_local = target["note"].startswith("trained run")
-        if is_local and not Path(target["weights"]).exists():
-            print(f"[wait] {target['weights']} missing; {target['label']} not benchmarked")
+        if target["run_dir"] is not None and not (target["run_dir"] / "train_done.json").exists():
+            print(f"[wait] {target['run_dir'].name} has not finished training; {target['label']} not benchmarked")
             continue
-        model = resolve_model_class(target["model_config"])(target["weights"])
         for precision in settings.get("precisions", ["fp16", "fp32"]):
+            # A fresh model per precision: some Ultralytics versions keep the first call's FP16 setting.
+            model = resolve_model_class(target["model_config"])(target["weights"])
             stats = time_model(model, frames, target["imgsz"], precision == "fp16", settings.get("warmup", 10),
                                target["sliced"])
             rows.append({"config": target["label"], "precision": precision, "weights": target["weights"],
@@ -404,12 +409,14 @@ def render_benchmark_md(result: dict) -> str:
     env = result["environment"]
     lines = [f"Hardware: {env['gpu'] or 'CPU only (' + env['cpu'] + ')'}; torch {env['torch']}, CUDA {env['cuda']}, "
              f"ultralytics {env['ultralytics']}. Batch 1, {result['frames']} test frames decoded in memory, "
-             "end-to-end predict() (pre-process + forward + NMS).", "",
-             "| config | precision | imgsz | mean ms | p50 ms | p90 ms | FPS | weights |",
+             "end-to-end predict() (pre-process + forward + post-process/NMS). "
+             "'actual' is the precision the predictor really ran in.", "",
+             "| config | precision (actual) | imgsz | mean ms | p50 ms | p90 ms | FPS | weights |",
              "|---|---|---|---|---|---|---|---|"]
     for r in result["rows"]:
-        lines.append(f"| {r['config']} | {r['precision']} | {r['imgsz']} | {r['mean_ms']:.1f} | {r['p50_ms']:.1f} "
-                     f"| {r['p90_ms']:.1f} | {r['fps']:.1f} | {r.get('note', '')} |")
+        actual = {True: "fp16", False: "fp32", None: "?"}[r.get("half_actual")]
+        lines.append(f"| {r['config']} | {r['precision']} ({actual}) | {r['imgsz']} | {r['mean_ms']:.1f} "
+                     f"| {r['p50_ms']:.1f} | {r['p90_ms']:.1f} | {r['fps']:.1f} | {r.get('note', '')} |")
     lines += ["", "Source: benchmark.json (same folder)"]
     return "\n".join(lines) + "\n"
 

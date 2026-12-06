@@ -250,5 +250,5 @@ class TestBenchmarkTargets:
         md = run_plan.render_benchmark_md({
             "environment": {"gpu": "Tesla T4", "cpu": "x86_64", "torch": "2.8", "cuda": "12.6", "ultralytics": "8.4"},
             "frames": 50, "rows": [{"config": "a", "precision": "fp16", "imgsz": 960, "mean_ms": 12.0, "p50_ms": 11.0,
-                                    "p90_ms": 14.0, "fps": 83.3, "note": "latency only"}]})
-        assert "Tesla T4" in md and "| a | fp16 | 960 | 12.0 | 11.0 | 14.0 | 83.3 | latency only |" in md
+                                    "p90_ms": 14.0, "fps": 83.3, "note": "latency only", "half_actual": True}]})
+        assert "Tesla T4" in md and "| a | fp16 (fp16) | 960 | 12.0 | 11.0 | 14.0 | 83.3 | latency only |" in md

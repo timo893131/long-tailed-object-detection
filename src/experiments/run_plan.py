@@ -61,7 +61,7 @@ def planned_runs(plan: dict, output_root: Path) -> list[dict]:
             runs.append(
                 {"config_path": run["config"], "config_name": config["name"], "seed": seed, "run_dir": run_dir,
                  "predictions": run_dir / "test_predictions.csv", "metrics_path": run_dir / "test_metrics.json",
-                 "sliced": None}
+                 "sliced": None, "train": run.get("train", True)}
             )
     return runs
 
@@ -163,11 +163,24 @@ def step_pilot(plan: dict, output_root: Path) -> dict:
 # --------------------------------------------------------------------------- evaluation
 
 
+def _same_evaluation(source: dict, run: dict, settings: dict) -> bool:
+    return (source.get("sliced") == run["sliced"] and source.get("conf") == settings["conf"]
+            and source.get("max_det") == settings["max_det"])
+
+
 def evaluate_run(run: dict, images: list[Path], ground_truths: list[dict], settings: dict) -> dict:
-    """Predict on the held-out test images with best.pt, then score; skipped if already done."""
+    """Predict on the held-out test images with best.pt, then score.
+
+    Skipped if already done with the same settings; if the plan's evaluation
+    or slicing settings changed since, the stale result is recomputed rather
+    than reported under the new settings.
+    """
     metrics_path = run["metrics_path"]
     if metrics_path.exists():
-        return json.loads(metrics_path.read_text())
+        existing = json.loads(metrics_path.read_text())
+        if _same_evaluation(existing.get("source", {}), run, settings):
+            return existing
+        print(f"[re-evaluate] {metrics_path.name} in {run['run_dir'].name} was made with other settings")
     from src.inference.predict import predict_to_csv
     from src.training.train import resolve_model_class
 
@@ -196,6 +209,18 @@ def score_predictions(csv_path: Path, ground_truths: list[dict]) -> dict:
     result["map50_95"] = float(np.mean([v["ap50_95"] for v in result["per_class"].values()]))
     result["map50"] = float(np.mean([v["ap50"] for v in result["per_class"].values()]))
     return result
+
+
+def step_train(plan: dict, output_root: Path, scratch_root: Path | None = None) -> None:
+    """Train every planned run; runs marked `train: false` (owned by an earlier stage) are only checked."""
+    for run in planned_runs(plan, output_root):
+        if not run["train"]:
+            if not (run["run_dir"] / "train_done.json").exists():
+                print(f"[missing] {run['run_dir'].name} belongs to an earlier stage and has not finished; "
+                      "finish it with that stage's notebook (this plan will not train it, to avoid two "
+                      "sessions writing the same run)")
+            continue
+        run_training(run["config_path"], run["seed"], output_root, scratch_root=scratch_root)
 
 
 def step_evaluate(plan: dict, output_root: Path) -> None:
@@ -380,8 +405,7 @@ def main() -> None:
         elif step == "pilot":
             step_pilot(plan, args.output_root)
         elif step == "train":
-            for run in planned_runs(plan, args.output_root):
-                run_training(run["config_path"], run["seed"], args.output_root, scratch_root=args.scratch_root)
+            step_train(plan, args.output_root, args.scratch_root)
         elif step == "evaluate":
             step_evaluate(plan, args.output_root)
         elif step == "summarize":

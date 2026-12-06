@@ -1,5 +1,6 @@
 # Stage 2: single-factor ablations against A0 (YOLO11n @ 960, 3 seeds each).
-# A0's runs come from stage 1 and are skipped by the train step if finished.
+# A0's runs come from stage 1: `train: false` makes this plan evaluate them but
+# never train them, so an S1 session still running cannot collide with S2.
 # Runs are listed cheapest-to-decide first: if the free Colab quota runs out,
 # the remaining configs simply stay "未測" in the summary.
 name: s2
@@ -8,6 +9,7 @@ split: ../data/split_s1.yaml
 runs:
   - config: ../train/abl_a0_yolo11n_baseline.yaml
     seeds: [0, 1, 2]
+    train: false
   - config: ../train/abl_a1_yolo11n_classbalanced.yaml
     seeds: [0, 1, 2]
   - config: ../train/abl_a2_yolo11n_rfs.yaml

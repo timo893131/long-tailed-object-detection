@@ -3,7 +3,7 @@
 A training config may contain
 
     train_data:
-      copy_paste: {classes: [1, 2, 3], variants_per_image: 1, objects_per_image: [1, 3], seed: 0}
+      copy_paste: {classes: [1, 2, 3], variants_per_image: 1, objects_per_image: [1, 3]}
       repeat_factor: {threshold: 0.3}
       match_iterations: true
 
@@ -12,6 +12,16 @@ then repeat factor sampling runs over the result), written with a data YAML
 that keeps the split's val/test untouched, and -- with match_iterations --
 the epoch count is shortened so the run takes the same number of gradient
 steps as the baseline. Without this, any gain could come from training longer.
+Ultralytics counts two schedule phases in *epochs* -- the mosaic-free tail
+(`close_mosaic`) and the warm-up -- so those are shortened by the same ratio;
+otherwise a halved run would spend twice the share of its steps without
+mosaic, which on its own moves mAP. Remaining differences (the LR schedule
+steps once per epoch; best.pt is chosen among fewer validations) are listed
+as limitations in docs/plan.md.
+
+The copy-paste images use the training seed (unless `seed` is set), so the
+spread across seeds includes the randomness of the generated data, as it
+does for RFS.
 """
 
 import json
@@ -54,8 +64,8 @@ def prepare_train_data(
 
     if "copy_paste" in train_data:
         settings = dict(train_data["copy_paste"])
-        variants, cp_report = generate_copy_paste(originals, scratch_dir / "copy_paste", settings,
-                                                  int(settings.get("seed", 0)))
+        cp_seed = int(settings.pop("seed", 0 if seed is None else seed))
+        variants, cp_report = generate_copy_paste(originals, scratch_dir, settings, cp_seed)
         images += variants
         report["steps"].append(cp_report)
     if "repeat_factor" in train_data:
@@ -72,6 +82,26 @@ def prepare_train_data(
     data_yaml.write_text(yaml.safe_dump({**split_yaml, "train": str(train_list.resolve())}, sort_keys=False))
     (derived_dir / "train_data_report.json").write_text(json.dumps(report, indent=2, default=str))
     return data_yaml, report
+
+
+def train_list_digest(data_yaml: Path) -> str:
+    """sha256 of the training list a data YAML points to (detects a list changed between start and resume)."""
+    import hashlib
+
+    return hashlib.sha256(Path(yaml.safe_load(data_yaml.read_text())["train"]).read_bytes()).hexdigest()
+
+
+def scaled_schedule(train_overrides: dict, ratio: float) -> dict:
+    """close_mosaic / warmup_epochs shortened by `ratio` (epochs actually run / configured epochs).
+
+    Base values come from the config's train_overrides or Ultralytics' defaults.
+    close_mosaic stays at least 1 when it was enabled.
+    """
+    from ultralytics.cfg import DEFAULT_CFG_DICT
+
+    close = train_overrides.get("close_mosaic", DEFAULT_CFG_DICT["close_mosaic"])
+    warmup = train_overrides.get("warmup_epochs", DEFAULT_CFG_DICT["warmup_epochs"])
+    return {"close_mosaic": max(1, round(close * ratio)) if close > 0 else 0, "warmup_epochs": warmup * ratio}
 
 
 def effective_epochs(base_epochs: int, report: dict) -> int:

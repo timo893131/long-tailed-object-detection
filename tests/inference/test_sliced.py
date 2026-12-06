@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import torch
 
-from src.inference.sliced import nms_per_class, sliced_predict, tile_grid, tile_origins
+from src.inference.sliced import interior_edge_mask, nms_per_class, sliced_predict, tile_grid, tile_origins
 
 
 class TestTiles:
@@ -98,3 +98,36 @@ def test_predict_to_csv_sliced_missing_image_raises(tmp_path):
     with pytest.raises(FileNotFoundError):
         predict_to_csv(FakeModel([0, 0, 1, 1], lambda w, h: (0, 0)), [tmp_path / "x.png"], tmp_path / "o.csv",
                        0.001, 300, 960, sliced={"tile": 100})
+
+
+class TestTileEdges:
+    def test_only_interior_edges_count(self):
+        boxes = np.array([[0, 50, 10, 60], [950, 50, 960, 60], [100, 100, 120, 130]], dtype=float)
+        # left tile of a 1920-wide frame: its left edge is the frame border, its right edge is interior
+        assert interior_edge_mask(boxes, (0, 0, 960, 960), 1920, 1080, 2).tolist() == [False, True, False]
+        # middle tile: both vertical edges are interior
+        assert interior_edge_mask(boxes, (720, 0, 1680, 960), 1920, 1080, 2).tolist() == [True, True, False]
+
+    def test_truncated_tile_box_is_dropped_before_merge(self):
+        frame = np.zeros((100, 200, 3), dtype=np.uint8)
+
+        class CutModel:
+            """Full frame sees the whole object; the left tile sees it cut at its right edge."""
+
+            def __init__(self):
+                self.n = 0
+
+            def predict(self, image, **kwargs):
+                self.n += 1
+                h, w = image.shape[:2]
+                box = {200: [80.0, 10.0, 130.0, 40.0], 100: [80.0, 10.0, 100.0, 40.0]}.get(w)
+                if self.n == 3:  # right tile (x 100-200): object part at its left edge
+                    box = [0.0, 10.0, 30.0, 40.0]
+                boxes = SimpleNamespace(xyxy=torch.tensor([box]), conf=torch.tensor([0.9]), cls=torch.tensor([1.0]))
+                return [SimpleNamespace(boxes=boxes)]
+
+        boxes, _, _ = sliced_predict(CutModel(), frame, {"tile": 100, "overlap": 0.0}, 0.001, 300, 960)
+        assert boxes.tolist() == [[80.0, 10.0, 130.0, 40.0]]
+        kept, _, _ = sliced_predict(CutModel(), frame, {"tile": 100, "overlap": 0.0, "drop_tile_edge_px": 0},
+                                    0.001, 300, 960)
+        assert len(kept) == 3  # without the edge rule both fragments survive NMS as duplicates

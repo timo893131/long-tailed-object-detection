@@ -2,8 +2,9 @@
 # Single change vs A0: every training frame gets one extra variant with 1-4
 # hov / person / motorcycle box crops (taken only from training frames) pasted
 # at their original pixel size onto free ground. The list becomes originals +
-# variants and the epoch count is halved (match_iterations) so A3 takes the
-# same number of gradient steps as A0.
+# variants and the epoch count is halved (match_iterations) -- together with
+# the mosaic-free tail and warm-up -- so A3 takes the same number of gradient
+# steps as A0. Each training seed generates its own pasted set.
 #
 # Run it only if the S1 diagnosis says the rare classes are short of examples
 # rather than mainly too small (docs/plan.md, "person: small or few").
@@ -22,7 +23,6 @@ train_data:
     objects_per_image: [1, 4]
     feather_px: 2
     margin_px: 2
-    seed: 0 # one generated set shared by all training seeds (also saves Colab disk)
   match_iterations: true
 train_overrides:
   cache: ram

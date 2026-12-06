@@ -201,3 +201,29 @@ def test_repo_plans_load_and_reference_existing_configs():
             assert {comp["baseline"], comp["candidate"]} <= evaluated, plan_path.name
         for name in plan.get("diagnose") or []:
             assert name in evaluated, plan_path.name
+
+
+class TestStaleAndOwnership:
+    def test_changed_slicing_settings_trigger_re_evaluation(self, workspace, monkeypatch):
+        tmp_path, plan = workspace
+        out = tmp_path / "outputs"
+        _fake_training_and_eval(plan, out, {"base": 0.5, "cand": 1.0})
+        run = planned_runs(plan, out)[0]
+        stale = {"map50_95": 0.123, "source": {"conf": 0.001, "max_det": 300, "sliced": None}}
+        run["metrics_path"].write_text(json.dumps(stale))
+        assert run_plan.evaluate_run(run, [], [], plan["evaluation"]) == stale  # same settings: reused
+        def would_predict(_):
+            raise RuntimeError("would predict again")
+
+        monkeypatch.setattr(run_plan, "load_train_config", would_predict)
+        with pytest.raises(RuntimeError, match="would predict"):  # different conf: the stale file is not reused
+            run_plan.evaluate_run(run, [], [], {**plan["evaluation"], "conf": 0.01})
+
+    def test_runs_owned_by_an_earlier_stage_are_never_trained(self, workspace, monkeypatch, capsys):
+        tmp_path, plan = workspace
+        plan["runs"][0]["train"] = False
+        trained = []
+        monkeypatch.setattr(run_plan, "run_training", lambda cfg, seed, out, scratch_root=None: trained.append(cfg))
+        run_plan.step_train(plan, tmp_path / "outputs")
+        assert all(c == plan["runs"][1]["config"] for c in trained) and len(trained) == 2
+        assert "[missing] base_seed0" in capsys.readouterr().out

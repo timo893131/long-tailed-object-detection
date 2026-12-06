@@ -38,6 +38,8 @@ def load_plan(plan_path: Path) -> dict:
         plan["pilot"]["configs"] = [(base / c).resolve() for c in plan["pilot"]["configs"]]
     for item in plan.get("budget_projection", []):
         item["config"] = (base / item["config"]).resolve()
+    for arch in (plan.get("benchmark") or {}).get("architectures", []):
+        arch["model_config"] = (base / arch["model_config"]).resolve()
     return plan
 
 
@@ -338,14 +340,31 @@ def render_summary_md(summary: dict) -> str:
 
 
 def benchmark_targets(plan: dict, output_root: Path) -> list[dict]:
-    """The lowest-seed evaluation entry of every config/variant named under plan.benchmark.configs."""
+    """What to time: {label, weights, model_config, imgsz, sliced, note}.
+
+    `configs`: the lowest-seed run (or inference variant) of each named config,
+    timed with its own best.pt. `architectures`: published weights (e.g. COCO
+    rtdetr-l.pt) timed for latency only -- for a model whose training is out
+    of budget; the note travels with the number so it is never read as a
+    trained-model result.
+    """
     entries = evaluation_entries(plan, output_root)
     targets = []
-    for name in plan["benchmark"]["configs"]:
+    for name in plan["benchmark"].get("configs", []):
         matching = sorted((e for e in entries if e["config_name"] == name), key=lambda e: e["seed"])
         if not matching:
             raise ValueError(f"benchmark: {name!r} is not a run or inference variant of this plan")
-        targets.append(matching[0])
+        entry = matching[0]
+        config = load_train_config(entry["config_path"])
+        model_config = load_model_config(config["model"])
+        targets.append({"label": name, "weights": str(entry["run_dir"] / "weights" / "best.pt"),
+                        "model_config": model_config, "imgsz": config.get("imgsz", model_config["input_size"]),
+                        "sliced": entry["sliced"], "note": f"trained run {entry['run_dir'].name}"})
+    for arch in plan["benchmark"].get("architectures", []):
+        model_config = load_model_config(arch["model_config"])
+        targets.append({"label": arch["name"], "weights": arch["weights"], "model_config": model_config,
+                        "imgsz": arch.get("imgsz", model_config["input_size"]), "sliced": None,
+                        "note": "latency only: published weights, not trained on this dataset"})
     return targets
 
 
@@ -363,18 +382,17 @@ def step_benchmark(plan: dict, output_root: Path) -> dict:
         print("[warn] no GPU visible: these latencies are CPU numbers and are labelled as such")
     rows = []
     for target in benchmark_targets(plan, output_root):
-        weights = target["run_dir"] / "weights" / "best.pt"
-        if not weights.exists():
-            print(f"[wait] {weights} missing; {target['config_name']} not benchmarked")
+        is_local = target["note"].startswith("trained run")
+        if is_local and not Path(target["weights"]).exists():
+            print(f"[wait] {target['weights']} missing; {target['label']} not benchmarked")
             continue
-        config = load_train_config(target["config_path"])
-        model_config = load_model_config(config["model"])
-        model = resolve_model_class(model_config)(str(weights))
-        imgsz = config.get("imgsz", model_config["input_size"])
+        model = resolve_model_class(target["model_config"])(target["weights"])
         for precision in settings.get("precisions", ["fp16", "fp32"]):
-            stats = time_model(model, frames, imgsz, precision == "fp16", settings.get("warmup", 10), target["sliced"])
-            rows.append({"config": target["config_name"], "precision": precision, "weights": str(weights), **stats})
-            print(f"{target['config_name']} {precision}: {stats['mean_ms']:.1f} ms/frame, {stats['fps']:.1f} FPS")
+            stats = time_model(model, frames, target["imgsz"], precision == "fp16", settings.get("warmup", 10),
+                               target["sliced"])
+            rows.append({"config": target["label"], "precision": precision, "weights": target["weights"],
+                         "note": target["note"], **stats})
+            print(f"{target['label']} {precision}: {stats['mean_ms']:.1f} ms/frame, {stats['fps']:.1f} FPS")
     result = {"environment": env, "frames": len(frames), "rows": rows}
     out = report_dir(plan, output_root)
     (out / "benchmark.json").write_text(json.dumps(result, indent=2))
@@ -387,10 +405,11 @@ def render_benchmark_md(result: dict) -> str:
     lines = [f"Hardware: {env['gpu'] or 'CPU only (' + env['cpu'] + ')'}; torch {env['torch']}, CUDA {env['cuda']}, "
              f"ultralytics {env['ultralytics']}. Batch 1, {result['frames']} test frames decoded in memory, "
              "end-to-end predict() (pre-process + forward + NMS).", "",
-             "| config | precision | imgsz | mean ms | p50 ms | p90 ms | FPS |", "|---|---|---|---|---|---|---|"]
+             "| config | precision | imgsz | mean ms | p50 ms | p90 ms | FPS | weights |",
+             "|---|---|---|---|---|---|---|---|"]
     for r in result["rows"]:
         lines.append(f"| {r['config']} | {r['precision']} | {r['imgsz']} | {r['mean_ms']:.1f} | {r['p50_ms']:.1f} "
-                     f"| {r['p90_ms']:.1f} | {r['fps']:.1f} |")
+                     f"| {r['p90_ms']:.1f} | {r['fps']:.1f} | {r.get('note', '')} |")
     lines += ["", "Source: benchmark.json (same folder)"]
     return "\n".join(lines) + "\n"
 

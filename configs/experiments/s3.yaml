@@ -45,3 +45,11 @@ benchmark:
     - abl_a4_yolo11n_1280
     - abl_a5_yolo11n_sliced
     - confirm_yolo26s_baseline
+  # RT-DETR-l was the best model of the earlier runs but is not trained here
+  # (out of budget). Its architecture is timed with the published COCO weights
+  # -- latency only, labelled as such in benchmark.md. AMP stays off for
+  # RT-DETR training; FP16 *inference* is timed like the others.
+  architectures:
+    - name: rtdetr_l_architecture
+      weights: rtdetr-l.pt
+      model_config: ../models/rtdetr.yaml

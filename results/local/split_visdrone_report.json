@@ -9,6 +9,18 @@
     "near_duplicate_hamming": 6,
     "max_leak_drop_fraction": 0.2
   },
+  "names": {
+    "0": "pedestrian",
+    "1": "people",
+    "2": "bicycle",
+    "3": "car",
+    "4": "van",
+    "5": "truck",
+    "6": "tricycle",
+    "7": "awning-tricycle",
+    "8": "bus",
+    "9": "motor"
+  },
   "sizes": {
     "train": 1000,
     "val": 200,
@@ -45,6 +57,44 @@
   "train_pool_near_duplicate_groups": {
     "num_groups": 6298,
     "largest_group": 37
+  },
+  "image_sizes": {
+    "train": {
+      "1400x1050": 375,
+      "1400x788": 207,
+      "1360x765": 132,
+      "2000x1500": 128,
+      "1916x1078": 66,
+      "1920x1080": 52,
+      "960x540": 37,
+      "1398x1048": 3
+    },
+    "val": {
+      "1400x1050": 79,
+      "1400x788": 37,
+      "1916x1078": 24,
+      "2000x1500": 24,
+      "1360x765": 20,
+      "1920x1080": 9,
+      "960x540": 7
+    },
+    "test": {
+      "1360x765": 408,
+      "960x540": 121,
+      "1920x1080": 19
+    }
+  },
+  "train_class_image_frequency": {
+    "pedestrian": 0.841,
+    "people": 0.617,
+    "bicycle": 0.424,
+    "car": 0.947,
+    "van": 0.77,
+    "truck": 0.596,
+    "tricycle": 0.254,
+    "awning-tricycle": 0.181,
+    "bus": 0.312,
+    "motor": 0.657
   },
   "class_counts": {
     "pedestrian": {

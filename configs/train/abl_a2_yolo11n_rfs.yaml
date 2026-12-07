@@ -8,7 +8,7 @@
 # classes share crowded frames (car is in 95% of the 1000 training images,
 # awning-tricycle in 18%), so 0.001 would repeat nothing. t = 0.5 gives
 # r = 1.66 awning-tricycle, 1.40 tricycle, 1.27 bus, 1.09 bicycle, 1.00 for the
-# rest (image frequencies of the split_visdrone training sample). The factors
+# rest (train_class_image_frequency in split_report.json). The factors
 # actually used are written to runs/<run>/train_data_report.json.
 #
 # match_iterations: the expanded list makes an epoch longer, so the epoch count

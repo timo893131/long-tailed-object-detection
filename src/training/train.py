@@ -11,6 +11,7 @@ that already finished is skipped (marker file `train_done.json`).
 
 import argparse
 import json
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -225,8 +226,20 @@ def readable_checkpoint(last_pt: Path) -> bool:
     except Exception as exc:  # truncated/corrupt pickle or zip: any load error means unusable
         corrupt = last_pt.with_suffix(".pt.corrupt")
         last_pt.rename(corrupt)
-        print(f"[warn] {last_pt} is unreadable ({type(exc).__name__}); moved to {corrupt.name}, training restarts")
-        return False
+        print(f"[warn] {last_pt} is unreadable ({type(exc).__name__}); moved to {corrupt.name}")
+    # During training Ultralytics writes best.pt in the same resumable format (with optimizer state),
+    # so resuming from it loses only the epochs since the best one, instead of the whole run
+    # (a session time limit can cut the write of last.pt; restarting would waste hours of GPU time).
+    best = last_pt.with_name("best.pt")
+    try:
+        if best.exists() and not checkpoint_is_final(best):
+            shutil.copy2(best, last_pt)
+            print(f"[warn] resuming from {best.name} instead")
+            return True
+    except Exception as exc:  # best.pt unreadable too: nothing left to resume from
+        print(f"[warn] {best} is unreadable as well ({type(exc).__name__})")
+    print("[warn] training restarts from scratch")
+    return False
 
 
 def prepare_derived_data(

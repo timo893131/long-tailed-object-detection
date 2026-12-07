@@ -135,6 +135,23 @@ def image_class_counts(image_path: Path) -> dict[int, int]:
     return counts
 
 
+def image_size_histogram(image_paths: list[Path]) -> dict[str, int]:
+    """{"WxH": count}, most common first -- frame sizes matter for resolution and slicing choices."""
+    sizes: dict[str, int] = {}
+    for path in image_paths:
+        with Image.open(path) as img:
+            key = f"{img.width}x{img.height}"
+        sizes[key] = sizes.get(key, 0) + 1
+    return dict(sorted(sizes.items(), key=lambda kv: (-kv[1], kv[0])))
+
+
+def class_image_frequency(image_paths: list[Path], class_names: dict[int, str]) -> dict[str, float]:
+    """Share of images containing each class (the f(c) of Repeat Factor Sampling)."""
+    present = [set(image_class_counts(p)) for p in image_paths]
+    n = max(len(present), 1)
+    return {name: sum(cid in classes for classes in present) / n for cid, name in class_names.items()}
+
+
 def build_split(dataset_root: Path, settings: dict, class_names: dict[int, str]) -> dict:
     """Compute the split and a report; pure function of the data, `settings` and the class names."""
     train_dir = dataset_root / settings["train_pool"]
@@ -173,6 +190,8 @@ def build_split(dataset_root: Path, settings: dict, class_names: dict[int, str])
     }
     report = {
         "settings": settings,
+        "dataset_root": str(dataset_root.resolve()),
+        "names": {int(k): v for k, v in class_names.items()},
         "sizes": {k: len(v) for k, v in split.items()},
         "leakage": {
             "near_duplicate_hamming": threshold,
@@ -188,6 +207,8 @@ def build_split(dataset_root: Path, settings: dict, class_names: dict[int, str])
             "num_groups": len(set(groups)),
             "largest_group": max(groups.count(g) for g in set(groups)),
         },
+        "image_sizes": {k: image_size_histogram(v) for k, v in split.items()},
+        "train_class_image_frequency": class_image_frequency(split["train"], class_names),
         "class_counts": {
             name: {k: count_class(v, cid) for k, v in split.items()}
             for cid, name in class_names.items()
@@ -225,10 +246,17 @@ def materialize_split(split_config_path: Path, out_dir: Path) -> Path:
     dataset_cfg_path = (split_config_path.parent / settings["dataset"]).resolve()
     dataset_cfg = yaml.safe_load(dataset_cfg_path.read_text())
     dataset_root = (dataset_cfg_path.parent / dataset_cfg["path"]).resolve()
-    report_path = out_dir / "split_report.json"
-    if report_path.exists() and json.loads(report_path.read_text())["settings"] == settings:
-        return out_dir / "data.yaml"
     class_names = load_class_names(dataset_cfg_path)
+    report_path = out_dir / "split_report.json"
+    if report_path.exists():
+        existing = json.loads(report_path.read_text())
+        same = (existing["settings"] == settings and existing.get("dataset_root") == str(dataset_root)
+                and {int(k): v for k, v in existing.get("names", {}).items()} == class_names)
+        if same:
+            return out_dir / "data.yaml"
+        trained = [p for p in out_dir.parent.parent.glob("runs/*/train_done.json")]
+        print(f"[split] {out_dir.name}: settings, dataset or class names changed -- rebuilding the split"
+              + (f"; {len(trained)} finished runs under this output root used the old one" if trained else ""))
     return write_split(build_split(dataset_root, settings, class_names), out_dir, dataset_root, class_names)
 
 

@@ -12,7 +12,7 @@ runs:
 
 evaluation:
   conf: 0.001
-  max_det: 300
+  max_det: 500 # VisDrone frames hold up to 317 objects (test set); 300 would cap recall in crowded frames, as in VisDrone's own evaluation
 
 bootstrap:
   replicates: 1000
@@ -22,7 +22,7 @@ comparisons:
   - {baseline: abl_rtdetr_l_baseline, candidate: abl_rtdetr_l_classbalanced}
 
 benchmark:
-  frames: 95
+  frames: 548 # the whole held-out test set
   warmup: 10
   precisions: [fp16, fp32] # the 5090 instability was in FP16 *training* (backward); inference is timed in both
   configs:

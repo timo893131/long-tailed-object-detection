@@ -25,7 +25,7 @@ inference_variants:
 
 evaluation:
   conf: 0.001
-  max_det: 300
+  max_det: 500 # VisDrone frames hold up to 317 objects (test set); 300 would cap recall in crowded frames, as in VisDrone's own evaluation
 
 bootstrap:
   replicates: 1000
@@ -37,7 +37,7 @@ diagnose:
 comparisons: []
 
 benchmark:
-  frames: 95 # the whole held-out test set
+  frames: 548 # the whole held-out test set (frame sizes 1360x765, 960x540, 1920x1080 in their real mix)
   warmup: 10
   precisions: [fp16, fp32]
   configs:

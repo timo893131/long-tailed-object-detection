@@ -20,10 +20,11 @@ runs:
     seeds: [0, 1, 2]
 
 # A5: sliced inference on the A0 checkpoints -- no training. 960-px tiles of the
-# frame (VisDrone frames are mostly 1400x1050, up to 2000x1500) are predicted at
-# imgsz 960, i.e. at native resolution: objects appear ~1.5-2x larger than at
-# the downscaled full-frame scale A0 trained on. Plus one full-frame pass;
-# merged with class-wise NMS.
+# frame are predicted at imgsz 960, i.e. at native resolution, plus one
+# full-frame pass; merged with class-wise NMS. Test frames (split report,
+# image_sizes): 408 x 1360x765 -> objects ~1.4x the full-frame scale A0 saw;
+# 121 x 960x540 -> one tile = the whole frame, so A5 changes nothing there;
+# 19 x 1920x1080 -> 2x. A5's effect is therefore diluted by design.
 inference_variants:
   - name: abl_a5_yolo11n_sliced
     base: abl_a0_yolo11n_baseline
@@ -35,7 +36,7 @@ inference_variants:
 
 evaluation:
   conf: 0.001
-  max_det: 300
+  max_det: 500 # VisDrone frames hold up to 317 objects (test set); 300 would cap recall in crowded frames, as in VisDrone's own evaluation
 
 bootstrap:
   replicates: 1000

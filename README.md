@@ -64,7 +64,7 @@
 **評估設計**（[`docs/plan.md`](docs/plan.md)）
 
 - **獨立測試集**：VisDrone 官方 val（548 張）當 test，只用來最終評分；另從官方 train 切 200 張 val 挑 checkpoint，
-  再從剩下的訓練圖以固定 seed 抽 1000 張訓練（免費 GPU 額度放不下 6,471 張 × 3 seeds × 多組消融；抽樣清單在切分報告裡）。
+  再從剩下的訓練圖以固定 seed 抽 1000 張訓練（免費 GPU 額度放不下 6,471 張 × 3 seeds × 多組消融；抽樣清單是切分輸出的 `train.txt`）。
 - **洩漏檢查**：空拍資料常是影片截圖，相鄰畫面幾乎相同。用 64-bit dHash 找出和測試圖幾乎相同的訓練圖並移除；
   訓練集內的近似重複畫面分在同一組，不會被拆到 train / val 兩邊（`src/data/split.py`）。
 - **3 個 seed** 報告平均 ± 標準差；**以圖片為單位的配對 bootstrap**（1000 次）判斷差異是否真實，信賴區間不含 0 才算數。
@@ -204,7 +204,7 @@ python -m pytest -q          # 全部通過；GitHub Actions 在每個 PR 用 CP
 python scripts/kaggle_push.py --user <kaggle 帳號> --stage s1   # 需要 Kaggle CLI 與 API token
 ```
 
-`notebooks/` 裡的 Colab 版本是同一套流程的另一種跑法。
+`notebooks/` 裡的 Colab notebook 是為舊資料集寫的（讀 `archive.zip`），還沒改成 VisDrone，目前不能直接用。
 
 每個階段也可以在任何有 GPU 的機器上直接跑：
 
@@ -233,7 +233,7 @@ python -m src.analysis.readme_tables --results results   # 把解壓後的結果
 
 - **新評估設計的結果還在跑**：§5、§6 目前是「未測」。§2 的舊結果來自另一個資料集，是單一 seed、選模型和評分用同一份 val 得到的。
 - **訓練只用 1000 張抽樣**：分數會低於使用完整 VisDrone 訓練集的公開結果，不能拿來和它們比較。
-- **評估沒有排除 VisDrone 的 ignored regions**：官方評估會忽略這些區域裡的偵測，這裡把它們算成誤檢，所以分數比官方工具略低；所有設定都一樣，比較仍然公平。
+- **評估沒有排除 VisDrone 的 ignored regions**：官方評估會忽略這些區域裡的偵測，這裡把它們算成誤檢，所以分數和官方工具不同（差距沒有量測過）；所有設定都一樣，比較仍然公平。
 - **測試集 548 張，但稀有類別仍少**：bus 只有 251 個、awning-tricycle 532 個實例，這些類別的信賴區間會比較寬。
 - **RT-DETR 的長尾 loss 只在 CPU 上驗證過程式**：GPU 訓練超出免費額度。
 - **步數相同、epoch 數不同的 run**：LR 排程的階梯較少，`best.pt` 也是從較少次的 val 裡挑選。
@@ -261,7 +261,8 @@ python -m src.analysis.readme_tables --results results   # 把解壓後的結果
 
 來源：本機執行 `python -m src.data.split --config configs/data/split_visdrone.yaml` 產生的 `split_report.json`
 （class_counts 欄位）；Kaggle 上的 S1 會用同一份設定重新產生，並隨 `s1_results.zip` 一起放進 `results/s1/`。
-影像大小多為 1400×1050、1400×788、2000×1500，以 JPEG 儲存。
+以 JPEG 儲存，大小不一：官方 train 多為 1400×1050、1400×788、2000×1500；測試集是 1360×765（408 張）、960×540（121 張）、1920×1080（19 張）。
+訓練和測試的畫面大小分布不同，診斷比較物件大小時要考慮這點；每個切分的大小分布寫在 `split_report.json` 的 `image_sizes`。
 
 ### 授權與取得方式
 
@@ -292,5 +293,5 @@ python -m src.analysis.readme_tables --results results   # 把解壓後的結果
 - `src/experiments/` — 階段執行器（`run_plan.py`）與診斷
 - `src/analysis/` — README 表格產生器、本機視覺化、Gemini 報告文字
 - `scripts/kaggle_push.py`、`kaggle/` — 各階段的 Kaggle T4 kernel
-- `notebooks/` — 各階段的 Colab notebook（替代跑法）
+- `notebooks/` — 各階段的 Colab notebook（舊資料集版本，尚未改成 VisDrone）
 - `tests/` — 單元測試（依 `src/` 子模組分資料夾）

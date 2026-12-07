@@ -10,11 +10,11 @@
 import glob
 import json
 import os
-import shutil
 import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 STAGE = "@@STAGE@@"
 PART = @@PART@@
@@ -65,21 +65,21 @@ def minutes():
 
 # 1. Code at a fixed commit; only the pinned Ultralytics is installed on top of Kaggle's
 #    image (its CUDA build of torch is kept -- reinstalling torch would risk a mismatch).
+#    One GPU only: Kaggle's T4 machine has two, and the long-tail trainer classes cannot
+#    be pickled into Ultralytics' DDP subprocess; latency is also measured on one T4.
+os.environ["CUDA_VISIBLE_DEVICES"] = "0"
 sh("git", "clone", "-q", REPO, CODE, cwd="/tmp")
 sh("git", "checkout", "-q", COMMIT)
 sh(sys.executable, "-m", "pip", "install", "-q", ULTRALYTICS)
 sh("nvidia-smi", "--query-gpu=name,memory.total", "--format=csv")
+sys.path.insert(0, CODE)
+from src.experiments.kaggle_session import restore_outputs, run_steps, write_stamp  # noqa: E402
 
-# 2. Earlier parts' / stages' outputs, oldest first so the newest copy of a run wins.
-restored = []
-for prev in glob.glob("/kaggle/input/**/ltod_outputs", recursive=True):
-    stamp = os.path.join(prev, "kaggle_stamp.json")
-    finished = json.load(open(stamp))["finished_at"] if os.path.exists(stamp) else 0
-    restored.append((finished, prev))
-for _, prev in sorted(restored):
-    print("restore", prev, flush=True)
-    shutil.copytree(prev, OUT, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.zip"))
-os.makedirs(OUT, exist_ok=True)
+# 2. Earlier parts' / stages' outputs. A run is taken from whichever copy is most advanced,
+#    so a stale or parallel part can never put an older checkpoint over a newer one.
+sources = [Path(p) for p in glob.glob("/kaggle/input/**/ltod_outputs", recursive=True)]
+for line in restore_outputs(sources, Path(OUT)):
+    print("restore:", line, flush=True)
 
 # 3. Dataset: VisDrone2019-DET downloaded and converted with Ultralytics' recipe (~2 GB from
 #    Ultralytics' GitHub release mirror), at a fixed path because split lists store absolute paths.
@@ -87,25 +87,26 @@ sh(sys.executable, "-m", "src.data.download_visdrone", "--out", DATA)
 os.makedirs(f"{CODE}/data", exist_ok=True)
 os.symlink(DATA, f"{CODE}/data/visdrone")  # configs/data/visdrone.yaml: path ../../data/visdrone
 
-# 4. The plan's steps. Training gets whatever is left of the budget minus the reserve.
+# 4. The plan's steps. Training gets whatever is left of the budget minus the reserve; a failing
+#    step is recorded and the remaining ones (evaluate, package, ...) still run.
 base = [sys.executable, "-m", "src.experiments.run_plan", "--plan", PLAN, "--output-root", OUT,
         "--scratch-root", SCRATCH]
-finished_training = True
-for step in STEPS:
-    if step == "train":
-        left = BUDGET_MIN - RESERVE_MIN - minutes()
-        finished_training = left > 5 and sh(*base, "train", timeout_min=left)
-    elif step == "package":
-        sh(*base, "--zip", f"{WORKING}/{STAGE}_results.zip", "package")
-    else:
-        sh(*base, step)
+
+
+def run_step(step, timeout_min):
+    if step == "package":
+        return sh(*base, "--zip", f"{WORKING}/{STAGE}_results.zip", "package")
+    return sh(*base, step, timeout_min=timeout_min)
+
+
+status = run_steps(STEPS, run_step, lambda: BUDGET_MIN - RESERVE_MIN - minutes())
 
 # 5. Completion marker for this part, read by the next part (restore order) and by the operator.
-runs = sorted(os.path.basename(p) for p in glob.glob(f"{OUT}/runs/*") if not p.endswith("_pilot"))
-done = [r for r in runs if os.path.exists(f"{OUT}/runs/{r}/train_done.json")]
-status = {"stage": STAGE, "part": PART, "commit": COMMIT, "finished_at": time.time(),
-          "minutes": round(minutes(), 1), "runs_done": done, "runs_unfinished": sorted(set(runs) - set(done)),
-          "training_finished": bool(finished_training)}
-json.dump(status, open(f"{OUT}/kaggle_stamp.json", "w"), indent=2)
-print(json.dumps(status, indent=2), flush=True)
-print("LTOD_STAGE_DONE" if finished_training else "LTOD_STAGE_INCOMPLETE", STAGE, f"part {PART}", flush=True)
+import torch  # noqa: E402
+import ultralytics  # noqa: E402
+
+stamp = write_stamp(Path(OUT), {"stage": STAGE, "part": PART, "commit": COMMIT, "minutes": round(minutes(), 1),
+                                "ultralytics": ultralytics.__version__, "torch": torch.__version__, **status})
+print(json.dumps(stamp, indent=2), flush=True)
+outcome = "LTOD_STAGE_DONE" if status["training_finished"] and not status["errors"] else "LTOD_STAGE_INCOMPLETE"
+print(outcome, STAGE, f"part {PART}", flush=True)

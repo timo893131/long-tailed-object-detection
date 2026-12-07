@@ -229,6 +229,21 @@ class TestStaleAndOwnership:
         assert all(c == plan["runs"][1]["config"] for c in trained) and len(trained) == 2
         assert "[missing] base_seed0" in capsys.readouterr().out
 
+    def test_a_failing_run_does_not_stop_the_others_and_is_reported(self, workspace, monkeypatch, capsys):
+        tmp_path, plan = workspace
+        attempted = []
+
+        def train(cfg, seed, out, scratch_root=None):
+            attempted.append((cfg.stem, seed))
+            if (cfg.stem, seed) == ("base", 0):
+                raise RuntimeError("CUDA out of memory")
+
+        monkeypatch.setattr(run_plan, "run_training", train)
+        with pytest.raises(RuntimeError, match="1 of 4 runs failed: base_seed0"):
+            run_plan.step_train(plan, tmp_path / "outputs")
+        assert attempted == [("base", 0), ("base", 1), ("cand", 0), ("cand", 1)]
+        assert "CUDA out of memory" in capsys.readouterr().out
+
         for name in (plan.get("benchmark") or {}).get("configs", []):
             assert name in evaluated, plan_path.name
 

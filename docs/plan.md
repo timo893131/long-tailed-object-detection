@@ -18,7 +18,11 @@ AI 工具直接操作。因此在任何新結果產生之前做了兩個更換�
 - **執行平台 → Kaggle 私人 script kernel（T4）**：`scripts/kaggle_push.py` 產生 kernel，
   kernel 在固定 commit 上 clone、在 session 內下載資料集（不上傳），12 小時上限前停止訓練並留下完成標記，
   後一段以 `kernel_sources` 讀前一段的輸出續跑。下文的「Colab」步驟在 Kaggle 上的對應是同名的 run_plan 步驟。
-- **評估限制**：VisDrone 的 ignored regions 沒有排除（官方工具會排除），所以分數略低於官方工具，但所有設定一致。
+- **評估限制**：VisDrone 的 ignored regions 沒有排除（官方工具會排除），分數和官方工具不同（差距未量測），但所有設定一致。
+- **S2 開跑前要先決定的事**（審查提出，S1 結果回來才能決定）：
+  - A3 是否要跑：照 S1 診斷決定；不跑就在 `s2.yaml` 把 A3 設成 `train: false` 後再推 S2。
+  - copy-paste 的解析度問題：VisDrone 畫面大小不一（960×540 到 2000×1500），從大畫面剪下的物件貼到小畫面會過大。
+    跑 A3 之前要改成依來源／目標畫面寬度縮放，或只在同解析度的畫面之間貼；貼好的圖也改存 JPEG，避免「沒有壓縮痕跡」成為線索。
 
 ## 要解決的弱點
 

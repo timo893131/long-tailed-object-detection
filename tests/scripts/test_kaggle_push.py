@@ -71,10 +71,13 @@ def test_every_stage_runs_steps_run_plan_knows_and_has_a_plan_file():
         assert (ROOT / "configs" / "experiments" / f"{stage}.yaml").exists()
 
 
-def test_ultralytics_pin_matches_requirements():
+def test_kaggle_pins_one_exact_ultralytics_release_inside_the_requirements_range():
     requirements = (ROOT / "requirements.txt").read_text().splitlines()
-    pinned = next(line.split("#")[0].strip() for line in requirements if line.startswith("ultralytics"))
-    assert kaggle_push.ULTRALYTICS == pinned
+    spec = next(line.split("#")[0].strip() for line in requirements if line.startswith("ultralytics"))
+    assert spec == "ultralytics>=8.4.175,<8.5"
+    name, version = kaggle_push.ULTRALYTICS.split("==")
+    major, minor, patch = (int(x) for x in version.split("."))
+    assert name == "ultralytics" and (major, minor) == (8, 4) and patch >= 175
 
 
 def test_runner_downloads_the_dataset_instead_of_reading_kaggle_inputs():

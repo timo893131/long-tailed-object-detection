@@ -47,9 +47,9 @@
   `python scripts/kaggle_push.py --user <kaggle 帳號> --stage s1`
 - 跑一個階段的實驗計畫(可中斷續跑;步驟 split|pilot|train|evaluate|summarize|diagnose|package|all):
   `python -m src.experiments.run_plan --plan configs/experiments/s1.yaml --output-root outputs <step>`
-  Colab 上用 `notebooks/colab_runner.ipynb`(S1)、`notebooks/colab_s2.ipynb`(S2)、`notebooks/colab_s3.ipynb`(S3),輸出放 Google Drive;
+  GPU 階段在 Kaggle 跑(`scripts/kaggle_push.py`);`notebooks/colab_*.ipynb` 是舊資料集版本,尚未改成 VisDrone。
   有 copy-paste 的計畫要加 `--scratch-root <本機磁碟>`。計畫與理由見 `docs/plan.md`
-- 把 Colab 回傳的 zip 解壓到 `results/s<k>/` 後,更新 README 結果表(不可手填數字):
+- 把 kernel 輸出的 zip 解壓到 `results/s<k>/` 後,更新 README 結果表(不可手填數字):
   `python -m src.analysis.readme_tables --results results`
 - 用 Gemini 產生 report 的 Result Analysis 段落(需要 `GEMINI_API_KEY`,
   免費額度、不用綁卡,去 aistudio.google.com 申請):
@@ -128,7 +128,7 @@
   `configs/data/split_visdrone.yaml`):官方 val 548 張當 test;官方 train 切 200 張
   val,再以 seed 0 抽 1000 張訓練。訓練抽樣的長尾比例 car : awning-tricycle ≈ 56 : 1
   (car 23155、awning-tricycle 414,見 `results/local/split_visdrone_report.json`)。
-  影像是 JPEG,大小不一(多為 1400×1050)。VisDrone 僅限學術非商業用途,不進 repo
+  影像是 JPEG,train 與 test 的畫面大小分布不同(見 split_report.json 的 image_sizes)。VisDrone 僅限學術非商業用途,不進 repo
 - 舊的 4 類課程資料集(`configs/data/dataset.yaml`、`baseline*.yaml`、`longtail_*.yaml`)
   已無法取得,那些 config 和 `reports/experiment_log.md` 的數字只是歷史紀錄,不可和 VisDrone 結果比較
 - `src/` 底下所有模組(`data`、`losses`、`training`、`inference`、
@@ -165,7 +165,7 @@
   `results/s<k>/` 的結果檔,由 `src.analysis.readme_tables` 寫進 README
 - **Kaggle runner**(`kaggle/runner_template.py`):clone 固定 commit、在 session 內下載
   VisDrone、輸出放 `/kaggle/working/ltod_outputs`(固定絕對路徑,split 清單和 last.pt 都靠它續跑);
-  下載輸出後刪掉資料快取,權重不進 repo
+  runner 不把資料集寫進 /kaggle/working;下載的 kernel 輸出若含資料快取要刪掉,權重不進 repo
 
 ## 匯入其他檔案(視需要打開)
 - 舊資料集的實驗結果與結論:`reports/experiment_log.md`

@@ -221,7 +221,14 @@ def score_predictions(csv_path: Path, ground_truths: list[dict], names: dict[int
 
 
 def step_train(plan: dict, output_root: Path, scratch_root: Path | None = None) -> None:
-    """Train every planned run; runs marked `train: false` (owned by an earlier stage) are only checked."""
+    """Train every planned run; runs marked `train: false` (owned by an earlier stage) are only checked.
+
+    A run that raises (e.g. out of memory) does not stop the runs after it --
+    on a GPU session with a time limit that would waste the rest of it. The
+    failures are raised together at the end. KeyboardInterrupt (the session
+    budget's stop signal) is not caught and stops training at once.
+    """
+    failed = []
     for run in planned_runs(plan, output_root):
         if not run["train"]:
             if not (run["run_dir"] / "train_done.json").exists():
@@ -229,7 +236,14 @@ def step_train(plan: dict, output_root: Path, scratch_root: Path | None = None) 
                       "finish it with that stage's notebook (this plan will not train it, to avoid two "
                       "sessions writing the same run)")
             continue
-        run_training(run["config_path"], run["seed"], output_root, scratch_root=scratch_root)
+        try:
+            run_training(run["config_path"], run["seed"], output_root, scratch_root=scratch_root)
+        except Exception as exc:  # any failure of one run; reported below, the next run still trains
+            print(f"[failed] {run['run_dir'].name}: {type(exc).__name__}: {exc}", flush=True)
+            failed.append(run["run_dir"].name)
+    if failed:
+        total = sum(1 for r in planned_runs(plan, output_root) if r["train"])
+        raise RuntimeError(f"{len(failed)} of {total} runs failed: {', '.join(failed)}")
 
 
 def step_evaluate(plan: dict, output_root: Path) -> None:

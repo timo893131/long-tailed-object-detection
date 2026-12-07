@@ -27,7 +27,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 TEMPLATE = HERE / "kaggle" / "runner_template.py"
-ULTRALYTICS = "ultralytics>=8.4.175,<8.5"  # same pin as requirements.txt
+# Exact version on Kaggle: every part of a stage (and every stage) must train and resume
+# with the same release; 8.4.228 is the one the code was verified on (within requirements.txt).
+ULTRALYTICS = "ultralytics==8.4.228"
 BUDGET_MIN = 650   # of the 12 h session: leaves ~1 h for setup and Kaggle's own packaging
 RESERVE_MIN = 45   # of the budget, kept back from training for the steps after it
 

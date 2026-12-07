@@ -32,7 +32,7 @@ from src.evaluation.error_analysis import ERROR_TYPES, error_breakdown  # noqa: 
 from src.evaluation.map_eval import parse_ground_truth_for_images, parse_predictions_csv  # noqa: E402
 from src.evaluation.size_ap import SIZE_BINS, size_distribution, size_stratified_ap  # noqa: E402
 
-_BLUE, _ORANGE, _AQUA, _YELLOW = "#257de0", "#f47230", "#00b894", "#f2a600"
+_BLUE = "#257de0"
 
 
 def _stat(values):
@@ -130,16 +130,17 @@ def plot_figures(name: str, diag: dict, out_dir: Path) -> list[Path]:
     fig.savefig(paths[-1], facecolor="white")
     plt.close(fig)
 
-    fig, ax = plt.subplots(figsize=(7, 3.6), dpi=200)
+    fig, ax = plt.subplots(figsize=(9, 4), dpi=200)
     classes = list(diag["size_stratified_ap"])
     width = 0.8 / len(classes)
-    for i, (cls, color) in enumerate(zip(classes, (_BLUE, _ORANGE, _AQUA, _YELLOW))):
+    colors = plt.cm.tab10(np.arange(len(classes)) % 10)  # one colour per class; zip() with 4 dropped classes
+    for i, (cls, color) in enumerate(zip(classes, colors)):
         vals = [100 * (diag["size_stratified_ap"][cls][b]["ap50_95"]["mean"] or 0) for b in SIZE_BINS]
         ax.bar(np.arange(len(SIZE_BINS)) + i * width - 0.4 + width / 2, vals, width * 0.92, color=color, label=cls, zorder=3)
     ax.set_xticks(range(len(SIZE_BINS)), list(SIZE_BINS))
     ax.set_ylabel("AP50-95 (%)")
     ax.set_title(f"AP by object size — {name}", loc="left", fontsize=11, fontweight="bold")
-    ax.legend(frameon=False, ncol=4, fontsize=8)
+    ax.legend(frameon=False, ncol=5, fontsize=7)
     ax.grid(axis="y", color="#e6e6e6", zorder=0)
     for s in ("top", "right", "left"):
         ax.spines[s].set_visible(False)

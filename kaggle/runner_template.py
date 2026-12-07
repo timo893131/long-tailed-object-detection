@@ -47,10 +47,14 @@ def sh(*cmd, cwd=CODE, timeout_min=None):
         print(f"[budget] stopping after {timeout_min:.0f} min; the next part resumes from last.pt", flush=True)
         os.killpg(proc.pid, signal.SIGINT)
         try:
-            proc.wait(timeout=120)
+            proc.wait(timeout=120)  # SIGINT first: Ultralytics stops between batches
         except subprocess.TimeoutExpired:
-            os.killpg(proc.pid, signal.SIGKILL)
-            proc.wait()
+            pass
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)  # whatever is left of the group (dataloader workers)
+        except ProcessLookupError:
+            pass
+        proc.wait()
         return False
     if proc.returncode != 0:
         raise subprocess.CalledProcessError(proc.returncode, cmd)

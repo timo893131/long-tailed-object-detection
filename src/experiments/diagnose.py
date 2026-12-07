@@ -25,7 +25,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
 from src.evaluation.error_analysis import ERROR_TYPES, error_breakdown  # noqa: E402
-from src.evaluation.map_eval import _CLASS_NAMES, parse_ground_truth_for_images, parse_predictions_csv  # noqa: E402
+from src.evaluation.map_eval import parse_ground_truth_for_images, parse_predictions_csv  # noqa: E402
 from src.evaluation.size_ap import SIZE_BINS, size_distribution, size_stratified_ap  # noqa: E402
 
 _BLUE, _ORANGE, _AQUA, _YELLOW = "#257de0", "#f47230", "#00b894", "#f2a600"
@@ -38,7 +38,8 @@ def _stat(values):
     return {"mean": float(arr.mean()), "std": float(arr.std(ddof=1)) if len(arr) > 1 else None, "n": len(arr)}
 
 
-def diagnose_runs(prediction_csvs: list[Path], test_images: list[Path], train_images: list[Path]) -> dict:
+def diagnose_runs(prediction_csvs: list[Path], test_images: list[Path], train_images: list[Path],
+                  class_names: dict[int, str]) -> dict:
     """Aggregate per-seed diagnostics for one config from its seeds' test-set prediction CSVs."""
     test_gts = parse_ground_truth_for_images(test_images)
     per_seed = []
@@ -46,14 +47,14 @@ def diagnose_runs(prediction_csvs: list[Path], test_images: list[Path], train_im
         dets = parse_predictions_csv(csv_path)
         per_seed.append({
             "run": csv_path.parent.name,
-            "size_ap": size_stratified_ap(dets, test_gts, _CLASS_NAMES),
-            "errors": error_breakdown(dets, test_gts, _CLASS_NAMES),
+            "size_ap": size_stratified_ap(dets, test_gts, class_names),
+            "errors": error_breakdown(dets, test_gts, class_names),
         })
     size_ap = {
         cls: {b: {"ap50_95": _stat([s["size_ap"][cls][b]["ap50_95"] for s in per_seed]),
                   "ap50": _stat([s["size_ap"][cls][b]["ap50"] for s in per_seed]),
                   "num_gt": per_seed[0]["size_ap"][cls][b]["num_gt"]} for b in SIZE_BINS}
-        for cls in _CLASS_NAMES.values()
+        for cls in class_names.values()
     }
     errors = {
         "delta_ap50": {e: _stat([s["errors"]["delta_ap50"][e] for s in per_seed]) for e in ERROR_TYPES},
@@ -68,8 +69,8 @@ def diagnose_runs(prediction_csvs: list[Path], test_images: list[Path], train_im
         "size_stratified_ap": size_ap,
         "errors": errors,
         "size_distribution": {
-            "test": size_distribution(test_gts, _CLASS_NAMES),
-            "train": size_distribution(parse_ground_truth_for_images(train_images), _CLASS_NAMES),
+            "test": size_distribution(test_gts, class_names),
+            "train": size_distribution(parse_ground_truth_for_images(train_images), class_names),
         },
         "per_seed": per_seed,
     }

@@ -32,7 +32,7 @@ RTDETR = [
     ("RT-DETR-l", "abl_rtdetr_l_baseline", "Baseline：RT-DETR-l @960"),
     ("RT-DETR-l", "abl_rtdetr_l_classbalanced", "＋ class-balanced loss（新）"),
 ]
-CLASSES = ("car", "hov", "person", "motorcycle")
+NO_CLASSES = ("各類別",)  # header placeholder until a result file says which classes exist
 
 
 def load_summaries(results: Path) -> list[tuple[Path, dict]]:
@@ -69,15 +69,27 @@ def fmt_delta(delta: dict | None) -> str:
     return f"{100 * mean['observed']:+.1f} [{100 * mean['ci95'][0]:+.1f}, {100 * mean['ci95'][1]:+.1f}]"
 
 
+def table_classes(rows: list[tuple[str, str, str]], summaries: list[tuple[Path, dict]]) -> tuple[str, ...]:
+    """Per-class columns, in the order the result files list them (the dataset's class order)."""
+    classes: list[str] = []
+    for _, name, _ in rows:
+        entry = latest_config(summaries, name)
+        for c in (entry[1]["per_class_ap50_95"] if entry else {}):
+            if c not in classes:
+                classes.append(c)
+    return tuple(classes) or NO_CLASSES
+
+
 def model_table(rows: list[tuple[str, str, str]], summaries: list[tuple[Path, dict]], baseline: str | None) -> str:
     """Seed mean ± std per config, per-class AP and the paired delta vs `baseline` with its 95% CI."""
-    lines = ["| 編號 | 改變的因素 | seeds | mAP50-95 | " + " | ".join(CLASSES) + " | Δ vs 基準 [95% CI] |",
-             "|---|---|---|---|" + "---|" * len(CLASSES) + "---|"]
+    classes = table_classes(rows, summaries)
+    lines = ["| 編號 | 改變的因素 | seeds | mAP50-95 | " + " | ".join(classes) + " | Δ vs 基準 [95% CI] |",
+             "|---|---|---|---|" + "---|" * len(classes) + "---|"]
     sources = set()
     for row_id, name, change in rows:
         entry = latest_config(summaries, name)
         if entry is None:
-            lines.append(f"| {row_id} | {change} | — | {UNTESTED} | " + " | ".join([UNTESTED] * len(CLASSES))
+            lines.append(f"| {row_id} | {change} | — | {UNTESTED} | " + " | ".join([UNTESTED] * len(classes))
                          + f" | {UNTESTED} |")
             continue
         path, stats = entry
@@ -86,7 +98,7 @@ def model_table(rows: list[tuple[str, str, str]], summaries: list[tuple[Path, di
         if comparison:
             sources.add(comparison[0])
         delta = fmt_delta(comparison[1] if comparison else None) if name != baseline else "（基準）"
-        per_class = " | ".join(fmt_stat(stats["per_class_ap50_95"].get(c)) for c in CLASSES)
+        per_class = " | ".join(fmt_stat(stats["per_class_ap50_95"].get(c)) for c in classes)
         lines.append(f"| {row_id} | {change} | {len(stats['seeds'])} | {fmt_stat(stats['map50_95'])} | {per_class} "
                      f"| {delta} |")
     lines += ["", "AP50-95（%），獨立測試集，seed 平均 ± 樣本標準差；Δ 為配對 bootstrap（測試圖重抽 1000 次）"

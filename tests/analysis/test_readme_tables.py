@@ -1,6 +1,7 @@
 """README tables come only from result files; missing results render as 未測."""
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -29,7 +30,7 @@ def _write(results, plan, summary):
 
 def test_everything_untested_without_results(tmp_path):
     tables = render_tables(tmp_path)
-    assert tables["ablation"].count(UNTESTED) >= 6 * 6
+    assert tables["ablation"].count(UNTESTED) >= 6 * 3  # mAP, the placeholder class column and the delta per row
     assert "尚無結果檔" in tables["ablation"] and UNTESTED in tables["benchmark"]
 
 
@@ -87,3 +88,15 @@ def test_repo_readme_is_in_sync_with_committed_results():
         assert replace_blocks(readme, render_tables(Path("results"))) == readme
     finally:
         os.chdir(cwd)
+
+
+def test_class_columns_follow_the_result_files_not_a_fixed_list():
+    from src.analysis.readme_tables import NO_CLASSES, table_classes
+
+    stat = {"mean": 0.3, "std": 0.01, "n": 3}
+    summaries = [(Path("r/reports/s2/summary.json"), {"configs": {
+        "abl_a0_yolo11n_baseline": {"seeds": [0, 1, 2], "map50_95": stat, "map50": stat,
+                                    "per_class_ap50_95": {"pedestrian": stat, "car": stat, "bus": stat}}}})]
+    rows = [("A0", "abl_a0_yolo11n_baseline", "x"), ("A1", "missing", "y")]
+    assert table_classes(rows, summaries) == ("pedestrian", "car", "bus")
+    assert table_classes(rows, []) == NO_CLASSES

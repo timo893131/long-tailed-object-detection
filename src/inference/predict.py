@@ -16,6 +16,7 @@ Usage:
 import argparse
 from pathlib import Path
 
+from src.data.classes import list_images as image_files
 from src.training.train import load_model_config, resolve_model_class
 
 
@@ -57,7 +58,7 @@ def parse_args() -> argparse.Namespace:
         help="Path to a configs/models/*.yaml file (determines which Ultralytics model class to load).",
     )
     parser.add_argument(
-        "--images", type=Path, required=True, help="Directory of .png images, or a .txt list of image paths."
+        "--images", type=Path, required=True, help="Directory of .png/.jpg images, or a .txt list of image paths."
     )
     parser.add_argument("--out", type=Path, default=Path("outputs/submissions/submission.csv"))
     parser.add_argument(
@@ -77,9 +78,9 @@ def parse_args() -> argparse.Namespace:
 
 
 def list_images(images: Path) -> list[Path]:
-    """Images from a directory (*.png) or a newline-separated list file, sorted by filename."""
+    """Images from a directory (PNG/JPEG) or a newline-separated list file, sorted by filename."""
     if images.is_dir():
-        paths = list(images.glob("*.png"))
+        paths = image_files(images)
     elif images.suffix == ".txt":
         paths = [Path(line.strip()) for line in images.read_text().splitlines() if line.strip()]
     else:

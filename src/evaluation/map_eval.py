@@ -1,8 +1,8 @@
 """mAP@50:95 evaluation with a per-class breakdown.
 
 Per-class AP is the metric used to demonstrate long-tail improvement:
-compare rare-class (hov, person) AP between configs/train/baseline.yaml
-and configs/train/longtail_lossreweight.yaml runs.
+compare rare-class AP between a baseline and a long-tail config. Class names
+come from the dataset YAML (src.data.classes), never from this module.
 
 Implements COCO-style average precision from scratch (IoU matching +
 precision-recall envelope integration, averaged over IoU thresholds
@@ -16,11 +16,11 @@ from pathlib import Path
 
 from PIL import Image
 
+from src.data.classes import IMAGE_SUFFIXES
 from src.data.split import label_path_for
 from src.evaluation.matching import class_ap, match_class
 
 _IOU_THRESHOLDS = [0.5 + 0.05 * i for i in range(10)]
-_CLASS_NAMES = {0: "car", 1: "hov", 2: "person", 3: "motorcycle"}
 
 
 def compute_iou(box_a: tuple[float, float, float, float], box_b: tuple[float, float, float, float]) -> float:
@@ -144,8 +144,17 @@ def parse_ground_truth_dir(ground_truth_dir: Path, images_dir: Path) -> list[dic
     both directories cover the same image set.
     """
     label_paths = sorted(ground_truth_dir.glob("*.txt"), key=lambda p: p.name)
-    pairs = [(images_dir / f"{label_path.stem}.png", label_path) for label_path in label_paths]
+    pairs = [(_image_for(images_dir, label_path.stem), label_path) for label_path in label_paths]
     return _ground_truths_from_pairs(pairs)
+
+
+def _image_for(images_dir: Path, stem: str) -> Path:
+    """The image (PNG or JPEG) named `stem` in images_dir; a missing image is an error."""
+    for suffix in IMAGE_SUFFIXES:
+        for candidate in (images_dir / f"{stem}{suffix}", images_dir / f"{stem}{suffix.upper()}"):
+            if candidate.exists():
+                return candidate
+    raise FileNotFoundError(f"no image for label {stem} in {images_dir}")
 
 
 def parse_ground_truth_for_images(image_paths: list[Path]) -> list[dict]:
@@ -179,7 +188,8 @@ def _ground_truths_from_pairs(pairs: list[tuple[Path, Path]]) -> list[dict]:
     return ground_truths
 
 
-def evaluate(predictions_path: Path, ground_truth_dir: Path, images_dir: Path) -> dict[str, float]:
+def evaluate(predictions_path: Path, ground_truth_dir: Path, images_dir: Path,
+             class_names: dict[int, str]) -> dict[str, float]:
     """Score a submission.csv-format predictions file against YOLO-format ground truth.
 
     `images_dir` is required (beyond the original 2-arg signature) to
@@ -198,7 +208,7 @@ def evaluate(predictions_path: Path, ground_truth_dir: Path, images_dir: Path) -
     # The vectorized engine gives the same AP as compute_map_50_95 (see
     # tests/evaluation/test_matching.py) but stays fast at conf=0.001.
     per_class_ap = {}
-    for class_id, name in _CLASS_NAMES.items():
+    for class_id, name in class_names.items():
         if not any(g["class_id"] == class_id for g in ground_truths):
             continue
         per_class_ap[name] = float(class_ap(match_class(detections, ground_truths, class_id)).mean())

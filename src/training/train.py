@@ -22,6 +22,7 @@ from ultralytics.models.yolo.detect import DetectionTrainer
 _LONG_TAIL_SUPPORTED_FAMILIES = ("yolo11", "yolo26", "rtdetr")
 _MODEL_CLASS_BY_FAMILY = {"yolo11": YOLO, "yolo26": YOLO, "rtdetr": RTDETR}
 
+from src.data.classes import load_class_names
 from src.data.prepare_dataset import write_dataset_yaml
 from src.data.split import materialize_split
 from src.losses.class_balanced import class_balanced_weights
@@ -196,7 +197,7 @@ def resolve_data_yaml(config: dict, output_root: Path) -> Path:
     if config.get("split"):
         return materialize_split(config["split"], output_root / "splits" / config["split"].stem)
     dataset_root = resolve_dataset_root(config["data"])
-    return write_dataset_yaml(dataset_root, output_root / "dataset.yaml")
+    return write_dataset_yaml(dataset_root, output_root / "dataset.yaml", load_class_names(config["data"]))
 
 
 def checkpoint_is_final(last_pt: Path) -> bool:

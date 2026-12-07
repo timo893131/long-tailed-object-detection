@@ -87,14 +87,14 @@ YOLO11n @960 為代理模型（最便宜、有舊結果可對照），每個設�
 這些表格由 `python -m src.analysis.readme_tables` 從 `results/` 裡的結果檔產生，不手動填寫。
 
 <!-- table:ablation:start -->
-| 編號 | 改變的因素 | seeds | mAP50-95 | car | hov | person | motorcycle | Δ vs 基準 [95% CI] |
-|---|---|---|---|---|---|---|---|---|
-| A0 | Baseline：YOLO11n @960 | — | 未測 | 未測 | 未測 | 未測 | 未測 | 未測 |
-| A1 | ＋ class-balanced loss | — | 未測 | 未測 | 未測 | 未測 | 未測 | 未測 |
-| A2 | ＋ Repeat Factor Sampling | — | 未測 | 未測 | 未測 | 未測 | 未測 | 未測 |
-| A3 | ＋ 稀有類別 copy-paste | — | 未測 | 未測 | 未測 | 未測 | 未測 | 未測 |
-| A4 | 輸入 960 → 1280 | — | 未測 | 未測 | 未測 | 未測 | 未測 | 未測 |
-| A5 | ＋ 切片推論（A0 權重，不重訓） | — | 未測 | 未測 | 未測 | 未測 | 未測 | 未測 |
+| 編號 | 改變的因素 | seeds | mAP50-95 | 各類別 | Δ vs 基準 [95% CI] |
+|---|---|---|---|---|---|
+| A0 | Baseline：YOLO11n @960 | — | 未測 | 未測 | 未測 |
+| A1 | ＋ class-balanced loss | — | 未測 | 未測 | 未測 |
+| A2 | ＋ Repeat Factor Sampling | — | 未測 | 未測 | 未測 |
+| A3 | ＋ 稀有類別 copy-paste | — | 未測 | 未測 | 未測 |
+| A4 | 輸入 960 → 1280 | — | 未測 | 未測 | 未測 |
+| A5 | ＋ 切片推論（A0 權重，不重訓） | — | 未測 | 未測 | 未測 |
 
 AP50-95（%），獨立測試集，seed 平均 ± 樣本標準差；Δ 為配對 bootstrap（測試圖重抽 1000 次）的整體 mAP 差異，信賴區間不含 0 才算有效。
 來源：尚無結果檔。
@@ -103,9 +103,9 @@ AP50-95（%），獨立測試集，seed 平均 ± 樣本標準差；Δ 為配對
 **大模型確認**（YOLO26s @1280，免費 Colab 額度下 2 seeds）：
 
 <!-- table:confirm:start -->
-| 編號 | 改變的因素 | seeds | mAP50-95 | car | hov | person | motorcycle | Δ vs 基準 [95% CI] |
-|---|---|---|---|---|---|---|---|---|
-| YOLO26s | Baseline：YOLO26s @1280 | — | 未測 | 未測 | 未測 | 未測 | 未測 | 未測 |
+| 編號 | 改變的因素 | seeds | mAP50-95 | 各類別 | Δ vs 基準 [95% CI] |
+|---|---|---|---|---|---|
+| YOLO26s | Baseline：YOLO26s @1280 | — | 未測 | 未測 | 未測 |
 
 AP50-95（%），獨立測試集，seed 平均 ± 樣本標準差；Δ 為配對 bootstrap（測試圖重抽 1000 次）的整體 mAP 差異，信賴區間不含 0 才算有效。
 來源：尚無結果檔。
@@ -114,10 +114,10 @@ AP50-95（%），獨立測試集，seed 平均 ± 樣本標準差；Δ 為配對
 **RT-DETR 的長尾 loss**（程式與 CPU 實跑已驗證；GPU 訓練超出免費額度，沒跑就是「未測」）：
 
 <!-- table:rtdetr:start -->
-| 編號 | 改變的因素 | seeds | mAP50-95 | car | hov | person | motorcycle | Δ vs 基準 [95% CI] |
-|---|---|---|---|---|---|---|---|---|
-| RT-DETR-l | Baseline：RT-DETR-l @960 | — | 未測 | 未測 | 未測 | 未測 | 未測 | 未測 |
-| RT-DETR-l | ＋ class-balanced loss（新） | — | 未測 | 未測 | 未測 | 未測 | 未測 | 未測 |
+| 編號 | 改變的因素 | seeds | mAP50-95 | 各類別 | Δ vs 基準 [95% CI] |
+|---|---|---|---|---|---|
+| RT-DETR-l | Baseline：RT-DETR-l @960 | — | 未測 | 未測 | 未測 |
+| RT-DETR-l | ＋ class-balanced loss（新） | — | 未測 | 未測 | 未測 |
 
 AP50-95（%），獨立測試集，seed 平均 ± 樣本標準差；Δ 為配對 bootstrap（測試圖重抽 1000 次）的整體 mAP 差異，信賴區間不含 0 才算有效。
 來源：尚無結果檔。

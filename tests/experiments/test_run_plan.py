@@ -29,6 +29,7 @@ def _write_image_and_label(root, split, name, seed, boxes):
     (root / "labels" / split / f"{name}.txt").write_text("".join(f"{c} {cx} {cy} {w} {h}\n" for c, cx, cy, w, h in boxes))
 
 
+NAMES = {0: "car", 1: "hov", 2: "person", 3: "motorcycle"}
 BOXES = [(0, 0.2, 0.2, 0.2, 0.2), (1, 0.6, 0.6, 0.3, 0.3), (2, 0.85, 0.2, 0.05, 0.05), (3, 0.4, 0.8, 0.1, 0.1)]
 
 
@@ -48,7 +49,7 @@ def workspace(tmp_path):
     (cfg / "train").mkdir()
     (cfg / "models").mkdir()
     (cfg / "experiments").mkdir()
-    (cfg / "data" / "dataset.yaml").write_text(yaml.safe_dump({"path": "../../ds"}))
+    (cfg / "data" / "dataset.yaml").write_text(yaml.safe_dump({"path": "../../ds", "names": NAMES}))
     (cfg / "data" / "split_t.yaml").write_text(yaml.safe_dump({
         "dataset": "dataset.yaml", "train_pool": "images/train", "test_from": "images/val", "val_size": 3,
         "seed": 0, "near_duplicate_hamming": 6, "max_leak_drop_fraction": 0.2}))
@@ -85,7 +86,7 @@ def _fake_training_and_eval(plan, output_root, hit):
             rows.setdefault(g["image_id"], []).append(f"{rng.random() * 0.5:.4f} 1.00 90.00 5.00 5.00 0")
         csv = run["run_dir"] / "test_predictions.csv"
         csv.write_text("Image_ID,PredictionString\n" + "".join(f"{i},{' '.join(rows.get(i, []))}\n" for i in range(1, len(images) + 1)))
-        metrics = run_plan.score_predictions(csv, gts)
+        metrics = run_plan.score_predictions(csv, gts, NAMES)
         (run["run_dir"] / "test_metrics.json").write_text(json.dumps(metrics))
 
 
@@ -174,7 +175,7 @@ class TestInferenceVariants:
         gts = run_plan.parse_ground_truth_for_images(run_plan.test_images(plan, out))
         for entry in entries:  # pretend sliced inference found everything the base run found
             entry["predictions"].write_text((entry["run_dir"] / "test_predictions.csv").read_text())
-            entry["metrics_path"].write_text(json.dumps(run_plan.score_predictions(entry["predictions"], gts)))
+            entry["metrics_path"].write_text(json.dumps(run_plan.score_predictions(entry["predictions"], gts, NAMES)))
 
         summary = step_summarize(plan, out)
         assert summary["configs"]["sl"]["map50_95"]["mean"] == pytest.approx(summary["configs"]["base"]["map50_95"]["mean"])
@@ -211,13 +212,13 @@ class TestStaleAndOwnership:
         run = planned_runs(plan, out)[0]
         stale = {"map50_95": 0.123, "source": {"conf": 0.001, "max_det": 300, "sliced": None}}
         run["metrics_path"].write_text(json.dumps(stale))
-        assert run_plan.evaluate_run(run, [], [], plan["evaluation"]) == stale  # same settings: reused
+        assert run_plan.evaluate_run(run, [], [], plan["evaluation"], NAMES) == stale  # same settings: reused
         def would_predict(_):
             raise RuntimeError("would predict again")
 
         monkeypatch.setattr(run_plan, "load_train_config", would_predict)
         with pytest.raises(RuntimeError, match="would predict"):  # different conf: the stale file is not reused
-            run_plan.evaluate_run(run, [], [], {**plan["evaluation"], "conf": 0.01})
+            run_plan.evaluate_run(run, [], [], {**plan["evaluation"], "conf": 0.01}, NAMES)
 
     def test_runs_owned_by_an_earlier_stage_are_never_trained(self, workspace, monkeypatch, capsys):
         tmp_path, plan = workspace

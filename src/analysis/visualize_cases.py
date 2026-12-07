@@ -18,7 +18,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from src.evaluation.map_eval import _CLASS_NAMES, parse_ground_truth_for_images, parse_predictions_csv
+from src.data.classes import load_class_names
+from src.evaluation.map_eval import parse_ground_truth_for_images, parse_predictions_csv
 from src.evaluation.matching import iou_matrix
 
 GREEN, RED, YELLOW = (60, 200, 60), (40, 40, 230), (0, 220, 255)
@@ -60,13 +61,14 @@ def rank_images(detections: list[dict], ground_truths: list[dict], num_images: i
     return sorted(rows, key=lambda r: (r["f1"], r["image_id"]))
 
 
-def draw_case(image: np.ndarray, row: dict) -> np.ndarray:
+def draw_case(image: np.ndarray, row: dict, class_names: dict[int, str] | None = None) -> np.ndarray:
+    """Boxes coloured by outcome, labelled with the class name (or the id when no names are given)."""
     out = image.copy()
     for items, color in ((row["missed"], YELLOW), (row["fp"], RED), (row["tp"], GREEN)):
         for item in items:
             left, top, width, height = (int(round(v)) for v in item["box"])
             cv2.rectangle(out, (left, top), (left + width, top + height), color, 2)
-            label = _CLASS_NAMES.get(item["class_id"], str(item["class_id"]))
+            label = (class_names or {}).get(item["class_id"], str(item["class_id"]))
             cv2.putText(out, label, (left, max(top - 4, 10)), cv2.FONT_HERSHEY_SIMPLEX, 0.45, color, 1, cv2.LINE_AA)
     cv2.putText(out, f"F1@0.5 = {row['f1']:.2f}  TP {len(row['tp'])}  FP {len(row['fp'])}  missed {len(row['missed'])}",
                 (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2, cv2.LINE_AA)
@@ -80,7 +82,11 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=Path("outputs/cases"))
     parser.add_argument("--count", type=int, default=4, help="images per group (worst and best)")
     parser.add_argument("--conf", type=float, default=0.25)
+    parser.add_argument("--data-yaml", type=Path, default=None,
+                        help="dataset YAML with class names (default: data.yaml next to --images, if present)")
     args = parser.parse_args()
+    data_yaml = args.data_yaml or args.images.parent / "data.yaml"
+    class_names = load_class_names(data_yaml) if data_yaml.exists() else None
     images = sorted((Path(line) for line in args.images.read_text().splitlines() if line.strip()), key=lambda p: p.name)
     ranked = rank_images(parse_predictions_csv(args.predictions), parse_ground_truth_for_images(images),
                          len(images), args.conf)
@@ -89,7 +95,7 @@ def main() -> None:
         for row in rows:
             image = cv2.imread(str(images[row["image_id"] - 1]), cv2.IMREAD_COLOR)
             path = args.out / f"{group}_{images[row['image_id'] - 1].stem}.png"
-            cv2.imwrite(str(path), draw_case(image, row))
+            cv2.imwrite(str(path), draw_case(image, row, class_names))
             print(f"{path}  F1={row['f1']:.2f}")
 
 

@@ -17,6 +17,10 @@ Design (see the project plan in the S1 PR):
 - Among many seeded random group selections, the validation set whose
   per-class instance shares are closest to the training pool (and that
   contains every class) wins.
+- Optional `train_subset`: after the validation set is carved out of the full
+  pool, a seeded random sample of this many images is kept for training, so a
+  large dataset fits the GPU budget. Validation is chosen first, from the whole
+  pool, so it stays representative; the sample is listed in train.txt.
 """
 
 import argparse
@@ -28,7 +32,7 @@ import numpy as np
 import yaml
 from PIL import Image
 
-_CLASS_NAMES = {0: "car", 1: "hov", 2: "person", 3: "motorcycle"}
+from src.data.classes import list_images, load_class_names
 
 
 def dhash(image_path: Path, hash_size: int = 8) -> int:
@@ -39,12 +43,22 @@ def dhash(image_path: Path, hash_size: int = 8) -> int:
     return int("".join("1" if b else "0" for b in bits), 2)
 
 
-def hamming_matrix(hashes_a: list[int], hashes_b: list[int]) -> np.ndarray:
-    """Pairwise Hamming distances between two lists of 64-bit hashes."""
-    a = np.array(hashes_a, dtype=np.uint64)[:, None]
+_POPCOUNT = np.array([bin(i).count("1") for i in range(256)], dtype=np.uint8)
+
+
+def hamming_matrix(hashes_a: list[int], hashes_b: list[int], chunk: int = 512) -> np.ndarray:
+    """Pairwise Hamming distances between two lists of 64-bit hashes.
+
+    Computed in row chunks with a byte popcount table: unpacking every bit of
+    an all-pairs XOR needs 64 bytes per pair (2.7 GB for 6.5k images).
+    """
+    a = np.array(hashes_a, dtype=np.uint64)
     b = np.array(hashes_b, dtype=np.uint64)[None, :]
-    xor = (a ^ b).astype(">u8")
-    return np.unpackbits(xor.view(np.uint8).reshape(*xor.shape, 8), axis=-1).sum(axis=-1)
+    out = np.empty((len(a), b.shape[1]), dtype=np.uint8)
+    for start in range(0, len(a), chunk):
+        xor = np.ascontiguousarray(a[start:start + chunk, None] ^ b)
+        out[start:start + chunk] = _POPCOUNT[xor.view(np.uint8)].reshape(*xor.shape, 8).sum(axis=-1)
+    return out
 
 
 def near_duplicate_groups(hashes: list[int], threshold: int) -> list[int]:
@@ -121,14 +135,14 @@ def image_class_counts(image_path: Path) -> dict[int, int]:
     return counts
 
 
-def build_split(dataset_root: Path, settings: dict) -> dict:
-    """Compute the split and a report; pure function of the data and `settings`."""
+def build_split(dataset_root: Path, settings: dict, class_names: dict[int, str]) -> dict:
+    """Compute the split and a report; pure function of the data, `settings` and the class names."""
     train_dir = dataset_root / settings["train_pool"]
     test_dir = dataset_root / settings["test_from"]
-    train_images = sorted(train_dir.glob("*.png"))
-    test_images = sorted(test_dir.glob("*.png"))
+    train_images = list_images(train_dir) if train_dir.is_dir() else []
+    test_images = list_images(test_dir) if test_dir.is_dir() else []
     if not train_images or not test_images:
-        raise FileNotFoundError(f"no .png images under {train_dir} or {test_dir}")
+        raise FileNotFoundError(f"no images under {train_dir} or {test_dir}")
 
     train_hashes = [dhash(p) for p in train_images]
     test_hashes = [dhash(p) for p in test_images]
@@ -142,11 +156,18 @@ def build_split(dataset_root: Path, settings: dict) -> dict:
     counts = [image_class_counts(train_images[i]) for i in keep]
     groups = near_duplicate_groups([train_hashes[i] for i in keep], threshold)
     val_local = set(
-        choose_val_groups(groups, counts, int(settings["val_size"]), int(settings["seed"]), len(_CLASS_NAMES))
+        choose_val_groups(groups, counts, int(settings["val_size"]), int(settings["seed"]), len(class_names))
     )
+    train_rest = [train_images[keep[i]] for i in range(len(keep)) if i not in val_local]
+    subset = settings.get("train_subset")
+    if subset is not None:
+        subset = int(subset)
+        if not 0 < subset <= len(train_rest):
+            raise ValueError(f"train_subset={subset} must be in 1..{len(train_rest)} (training images left after val)")
+        train_rest = sorted(random.Random(int(settings["seed"])).sample(train_rest, subset), key=lambda p: p.name)
 
     split = {
-        "train": [train_images[keep[i]] for i in range(len(keep)) if i not in val_local],
+        "train": train_rest,
         "val": [train_images[keep[i]] for i in sorted(val_local)],
         "test": test_images,
     }
@@ -161,13 +182,15 @@ def build_split(dataset_root: Path, settings: dict) -> dict:
             "unresolved": bool(leaking.any() and not drop.any()),
             "min_hamming_to_test_histogram": {str(d): int((to_test == d).sum()) for d in range(0, 17)},
         },
+        "train_pool_after_val": len(keep) - len(val_local),
+        "train_subset": subset,
         "train_pool_near_duplicate_groups": {
             "num_groups": len(set(groups)),
             "largest_group": max(groups.count(g) for g in set(groups)),
         },
         "class_counts": {
             name: {k: count_class(v, cid) for k, v in split.items()}
-            for cid, name in _CLASS_NAMES.items()
+            for cid, name in class_names.items()
         },
     }
     return {"split": split, "report": report}
@@ -178,7 +201,7 @@ def count_class(image_paths: list[Path], class_id: int) -> int:
     return sum(image_class_counts(p).get(class_id, 0) for p in image_paths)
 
 
-def write_split(result: dict, out_dir: Path, dataset_root: Path) -> Path:
+def write_split(result: dict, out_dir: Path, dataset_root: Path, class_names: dict[int, str]) -> Path:
     """Write train/val/test lists, the report and an Ultralytics data YAML; return the YAML path."""
     out_dir.mkdir(parents=True, exist_ok=True)
     for name, paths in result["split"].items():
@@ -190,7 +213,7 @@ def write_split(result: dict, out_dir: Path, dataset_root: Path) -> Path:
         "train": str((out_dir / "train.txt").resolve()),
         "val": str((out_dir / "val.txt").resolve()),
         "test": str((out_dir / "test.txt").resolve()),
-        "names": _CLASS_NAMES,
+        "names": class_names,
     }
     data_yaml.write_text(yaml.safe_dump(content, sort_keys=False))
     return data_yaml
@@ -205,7 +228,8 @@ def materialize_split(split_config_path: Path, out_dir: Path) -> Path:
     report_path = out_dir / "split_report.json"
     if report_path.exists() and json.loads(report_path.read_text())["settings"] == settings:
         return out_dir / "data.yaml"
-    return write_split(build_split(dataset_root, settings), out_dir, dataset_root)
+    class_names = load_class_names(dataset_cfg_path)
+    return write_split(build_split(dataset_root, settings, class_names), out_dir, dataset_root, class_names)
 
 
 def main() -> None:

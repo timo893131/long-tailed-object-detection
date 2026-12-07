@@ -1,6 +1,6 @@
 """Push one stage (or one continuation part of it) to Kaggle as a private T4 script kernel.
 
-    python scripts/kaggle_push.py --user <kaggle user> --competition <slug> --stage s1 [--part 2] \
+    python scripts/kaggle_push.py --user <kaggle user> --stage s1 [--part 2] \
         [--commit <sha>] [--inputs <user/slug> ...] [--dry-run]
 
 Each part is one Kaggle batch session (at most 12 h). A kernel reads earlier
@@ -13,8 +13,8 @@ skipped and a cut-off run resumes from its last.pt. Default inputs:
     part k > 1: the default inputs of part 1 plus parts 1..k-1 of the same stage
 
 Pass --inputs to override (e.g. when s1 needed two parts, s2 should read s1-p2).
-The code is cloned at a fixed, already pushed commit; the dataset comes from the
-competition mount inside the session and is never uploaded. Needs the Kaggle CLI.
+The code is cloned at a fixed, already pushed commit; the dataset (VisDrone) is
+downloaded inside the session and never uploaded. Needs the Kaggle CLI.
 """
 
 import argparse
@@ -50,12 +50,12 @@ def default_inputs(user: str, stage: str, part: int) -> list[str]:
     return [f"{user}/{ref}" for ref in refs]
 
 
-def render_runner(stage: str, part: int, commit: str, competition: str) -> str:
+def render_runner(stage: str, part: int, commit: str) -> str:
     """Fill the runner template; refuses a commit that is not a full sha (the run must be reproducible)."""
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise ValueError(f"commit must be a full 40-character sha, got {commit!r}")
     values = {"STAGE": stage, "PART": str(part), "STEPS": repr(STAGES[stage]["steps"]), "COMMIT": commit,
-              "COMPETITION": competition, "ULTRALYTICS": ULTRALYTICS, "BUDGET_MIN": str(BUDGET_MIN),
+              "ULTRALYTICS": ULTRALYTICS, "BUDGET_MIN": str(BUDGET_MIN),
               "RESERVE_MIN": str(RESERVE_MIN)}
     code = TEMPLATE.read_text()
     for key, value in values.items():
@@ -66,13 +66,12 @@ def render_runner(stage: str, part: int, commit: str, competition: str) -> str:
     return code
 
 
-def build(user: str, stage: str, part: int, commit: str, competition: str, inputs: list[str] | None,
-          out_dir: Path) -> dict:
+def build(user: str, stage: str, part: int, commit: str, inputs: list[str] | None, out_dir: Path) -> dict:
     """Write runner.py + kernel-metadata.json into out_dir and return the metadata."""
     if part < 1:
         raise ValueError("part starts at 1")
     slug = kernel_slug(stage, part)
-    (out_dir / "runner.py").write_text(render_runner(stage, part, commit, competition))
+    (out_dir / "runner.py").write_text(render_runner(stage, part, commit))
     meta = {
         "id": f"{user}/{slug}",
         "title": slug,
@@ -84,7 +83,7 @@ def build(user: str, stage: str, part: int, commit: str, competition: str, input
         "enable_internet": True,
         "machine_shape": "NvidiaTeslaT4",
         "dataset_sources": [],
-        "competition_sources": [competition],
+        "competition_sources": [],
         "kernel_sources": default_inputs(user, stage, part) if inputs is None else inputs,
         "model_sources": [],
     }
@@ -95,7 +94,6 @@ def build(user: str, stage: str, part: int, commit: str, competition: str, input
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--user", required=True)
-    parser.add_argument("--competition", required=True, help="Kaggle competition slug that holds the dataset")
     parser.add_argument("--stage", choices=sorted(STAGES), required=True)
     parser.add_argument("--part", type=int, default=1)
     parser.add_argument("--commit", help="full sha to run (default: HEAD; must already be pushed)")
@@ -105,7 +103,7 @@ def main() -> None:
     args = parser.parse_args()
     commit = args.commit or subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=HERE, text=True).strip()
     with tempfile.TemporaryDirectory() as tmp:
-        meta = build(args.user, args.stage, args.part, commit, args.competition, args.inputs, Path(tmp))
+        meta = build(args.user, args.stage, args.part, commit, args.inputs, Path(tmp))
         print(json.dumps(meta, indent=1))
         if not args.dry_run:
             subprocess.run(args.kaggle.split() + ["kernels", "push", "-p", tmp], check=True)

@@ -15,7 +15,6 @@ import signal
 import subprocess
 import sys
 import time
-import zipfile
 
 STAGE = "@@STAGE@@"
 PART = @@PART@@
@@ -23,7 +22,6 @@ PLAN = "configs/experiments/@@STAGE@@.yaml"
 STEPS = @@STEPS@@
 REPO = "https://github.com/timo893131/long-tailed-object-detection.git"
 COMMIT = "@@COMMIT@@"
-COMPETITION = "@@COMPETITION@@"
 ULTRALYTICS = "@@ULTRALYTICS@@"
 BUDGET_MIN = @@BUDGET_MIN@@      # Kaggle stops a GPU session at 12 h
 RESERVE_MIN = @@RESERVE_MIN@@    # kept back from training for evaluate/summarize/diagnose/benchmark/package
@@ -32,7 +30,7 @@ T0 = time.time()
 WORKING = "/kaggle/working"
 OUT = f"{WORKING}/ltod_outputs"  # results + checkpoints: this part's output. Fixed path, because split
                                  # lists and checkpoints store absolute paths that later parts must reuse
-DATA = "/tmp/ltod_data/dataset"  # fixed copy of the dataset, never written to /kaggle/working
+DATA = "/tmp/ltod_data/VisDrone"  # downloaded in the session, never written to /kaggle/working
 CODE = "/tmp/long-tailed-object-detection"
 SCRATCH = "/tmp/ltod_scratch"    # generated copy-paste images: regenerated per session, not kept
 
@@ -65,22 +63,6 @@ def minutes():
     return (time.time() - T0) / 60
 
 
-def find_dataset_root():
-    """Directory holding images/train + images/val, from the competition mount or an archive.zip in it."""
-    hits = [p[: -len("/images/train")] for p in glob.glob("/kaggle/input/**/images/train", recursive=True)]
-    if hits:
-        return sorted(hits, key=len)[0]
-    archives = sorted(glob.glob("/kaggle/input/**/archive.zip", recursive=True))
-    if not archives:
-        raise FileNotFoundError(f"no images/train or archive.zip under /kaggle/input (competition {COMPETITION})")
-    with zipfile.ZipFile(archives[0]) as zf:
-        zf.extractall("/tmp/ltod_unzip")
-    hits = [p[: -len("/images/train")] for p in glob.glob("/tmp/ltod_unzip/**/images/train", recursive=True)]
-    if not hits:
-        raise FileNotFoundError(f"{archives[0]} has no images/train")
-    return sorted(hits, key=len)[0]
-
-
 # 1. Code at a fixed commit; only the pinned Ultralytics is installed on top of Kaggle's
 #    image (its CUDA build of torch is kept -- reinstalling torch would risk a mismatch).
 sh("git", "clone", "-q", REPO, CODE, cwd="/tmp")
@@ -99,14 +81,11 @@ for _, prev in sorted(restored):
     shutil.copytree(prev, OUT, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.zip"))
 os.makedirs(OUT, exist_ok=True)
 
-# 3. Dataset: copied to a fixed local path (read-only mount, and Ultralytics writes label caches).
-if not os.path.isdir(f"{DATA}/images/train"):
-    shutil.copytree(find_dataset_root(), DATA, symlinks=False,
-                    ignore=shutil.ignore_patterns("*.cache"))
-os.makedirs(f"{CODE}/data/content", exist_ok=True)
-os.symlink(DATA, f"{CODE}/data/content/dataset")
-for split in ("train", "val"):
-    print(split, len(os.listdir(f"{DATA}/images/{split}")), "images", flush=True)
+# 3. Dataset: VisDrone2019-DET downloaded and converted with Ultralytics' recipe (~2 GB from
+#    Ultralytics' GitHub release mirror), at a fixed path because split lists store absolute paths.
+sh(sys.executable, "-m", "src.data.download_visdrone", "--out", DATA)
+os.makedirs(f"{CODE}/data", exist_ok=True)
+os.symlink(DATA, f"{CODE}/data/visdrone")  # configs/data/visdrone.yaml: path ../../data/visdrone
 
 # 4. The plan's steps. Training gets whatever is left of the budget minus the reserve.
 base = [sys.executable, "-m", "src.experiments.run_plan", "--plan", PLAN, "--output-root", OUT,

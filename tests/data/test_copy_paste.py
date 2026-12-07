@@ -143,3 +143,50 @@ class TestGenerate:
     def test_rejects_bad_object_range(self, frames, tmp_path):
         with pytest.raises(ValueError):
             generate_copy_paste(frames, tmp_path, {**SETTINGS, "objects_per_image": [3, 1]}, seed=0)
+
+
+class TestResolutionAndFormat:
+    """VisDrone mixes 960x540 .. 2000x1500 frames: a crop must keep its size relative to the frame."""
+
+    @pytest.fixture
+    def mixed(self, tmp_path):
+        ds = tmp_path / "ds"
+        (ds / "images").mkdir(parents=True)
+        (ds / "labels").mkdir()
+        big = np.full((200, 400, 3), 60, dtype=np.uint8)  # source frame twice as wide as the target
+        big[80:120, 180:220] = PERSON  # 40 x 40 px object
+        cv2.imwrite(str(ds / "images" / "big.png"), big)
+        (ds / "labels" / "big.txt").write_text("2 0.5 0.5 0.1 0.2\n")
+        cv2.imwrite(str(ds / "images" / "small.png"), np.full((100, 200, 3), 90, dtype=np.uint8))
+        (ds / "labels" / "small.txt").write_text("")
+        return [ds / "images" / "big.png", ds / "images" / "small.png"]
+
+    SCALED = {**SETTINGS, "objects_per_image": [1, 1], "scale_by_width": True}
+
+    def test_crop_from_a_wider_frame_is_shrunk_by_the_width_ratio(self, mixed, tmp_path):
+        generate_copy_paste(mixed, tmp_path, self.SCALED, seed=0)
+        rows = read_yolo_labels(_out(tmp_path, self.SCALED) / "labels" / "small_cp0.txt")
+        assert len(rows) == 1
+        _, cx, cy, w, h = rows[0]
+        assert w * 200 == pytest.approx(20, abs=1e-3) and h * 100 == pytest.approx(20, abs=1e-3)
+        image = cv2.imread(str(_out(tmp_path, self.SCALED) / "images" / "small_cp0.png"))
+        x1, y1 = round((cx - w / 2) * 200), round((cy - h / 2) * 100)
+        inner = image[y1 + 2:y1 + 18, x1 + 2:x1 + 18]
+        assert (np.abs(inner.astype(int) - PERSON).max()) <= 2  # the object, resized, sits under its label
+
+    def test_without_scaling_the_same_crop_keeps_its_pixel_size(self, mixed, tmp_path):
+        settings = {**self.SCALED, "scale_by_width": False}
+        generate_copy_paste(mixed, tmp_path, settings, seed=0)
+        rows = read_yolo_labels(_out(tmp_path, settings) / "labels" / "small_cp0.txt")
+        assert rows[0][3] * 200 == pytest.approx(40, abs=1e-3)
+
+    def test_jpeg_output_writes_jpg_variants_that_decode(self, frames, tmp_path):
+        settings = {**SETTINGS, "output_format": "jpg", "jpeg_quality": 90}
+        variants, _ = generate_copy_paste(frames, tmp_path, settings, seed=0)
+        assert [v.name for v in variants] == ["a_cp0.jpg", "b_cp0.jpg", "c_cp0.jpg"]
+        assert all(cv2.imread(str(v)) is not None for v in variants)
+        assert not list(_out(tmp_path, settings).glob("images/*.partial*"))
+
+    def test_rejects_unknown_output_format(self, frames, tmp_path):
+        with pytest.raises(ValueError, match="output_format"):
+            generate_copy_paste(frames, tmp_path, {**SETTINGS, "output_format": "bmp"}, seed=0)

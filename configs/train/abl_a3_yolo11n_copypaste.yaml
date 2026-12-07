@@ -3,13 +3,15 @@
 # tricycle / awning-tricycle / bus box crops -- the three classes with the
 # fewest instances in the training sample (621 / 414 / 956 vs 23,155 car) --
 # (taken only from training frames) pasted
-# at their original pixel size onto free ground. The list becomes originals +
+# onto free ground, resized by target / source frame width (frames range from
+# 960 to 2000 px wide) and saved as JPEG at the originals' quality. The list becomes originals +
 # variants and the epoch count is halved (match_iterations) -- together with
 # the mosaic-free tail and warm-up -- so A3 takes the same number of gradient
 # steps as A0. Each training seed generates its own pasted set.
 #
-# Run it only if the S1 diagnosis says the rare classes are short of examples
-# rather than mainly too small (docs/plan.md, "small or few").
+# Run, per the S1 diagnosis (results/s1/reports/s1/diagnostics.md): awning-tricycle
+# and tricycle score low even at medium size (AP50-95 6.8 / 12.0 vs car 66.1),
+# so they are short of examples, not only too small (docs/plan.md, "small or few").
 name: abl_a3_yolo11n_copypaste
 data: ../data/visdrone.yaml
 split: ../data/split_visdrone.yaml
@@ -25,6 +27,9 @@ train_data:
     objects_per_image: [1, 4]
     feather_px: 2
     margin_px: 2
+    scale_by_width: true # 1920-px-frame crops would be ~2x too large in a 960-px frame
+    output_format: jpg
+    jpeg_quality: 75 # VisDrone's own quantization tables equal libjpeg quality 75 (checked on the train set)
   match_iterations: true
 train_overrides:
   cache: ram

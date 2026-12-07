@@ -3,8 +3,13 @@
 Why offline and box-based: the dataset has boxes only (no masks), and
 Ultralytics' built-in `copy_paste` needs segments. Each pasted object is a
 real labeled instance from the *training* list (never val/test), pasted at the
-same pixel scale -- every frame is a drone view at a similar altitude, so an
-object's size is already plausible anywhere in another frame.
+same scale relative to the frame. VisDrone mixes frame sizes (960x540 up to
+2000x1500), so with `scale_by_width` a crop is resized by target width /
+source width: an object cut from a 1920-px frame would otherwise be about twice
+too large in a 960-px one. This assumes a similar field of view and altitude
+across cameras, which the dataset does not guarantee (stated in the report).
+With `output_format: jpg` the variants are saved as JPEG like the originals, so
+a lossless pasted frame cannot be told apart by its missing compression artefacts.
 
 Details that matter for small objects (a person can be 6 px wide):
 - The crop is the object's box plus a ring of `feather_px` background pixels;
@@ -74,7 +79,7 @@ def build_instance_pool(image_paths: list[Path], classes: list[int], ring: int, 
         for label, box in zip(labels[keep], yolo_to_pixel_boxes(labels[keep], width, height)):
             if min(box[2] - box[0], box[3] - box[1]) >= min_side:
                 pool.append({"image": path, "class_id": int(label[0]), "box": box.tolist(),
-                             "crop": crop_bounds(box, ring, width, height)})
+                             "crop": crop_bounds(box, ring, width, height), "source_width": width})
     return pool
 
 
@@ -123,6 +128,21 @@ def find_free_position(
     return None
 
 
+def _scaled_instance(instance: dict, scale: float) -> tuple[np.ndarray, tuple[int, int, int, int], np.ndarray]:
+    """Crop pixels, integer object rect and float box (both in crop coordinates), resized by `scale`."""
+    cx1, cy1 = instance["crop"][:2]
+    box = np.array(instance["box"], dtype=float) - [cx1, cy1, cx1, cy1]
+    crop = instance["pixels"]
+    if abs(scale - 1.0) > 1e-9:
+        size = (max(1, round(crop.shape[1] * scale)), max(1, round(crop.shape[0] * scale)))
+        crop = cv2.resize(crop, size, interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR)
+        box = box * scale
+    crop_h, crop_w = crop.shape[:2]
+    rect = (max(0, int(np.floor(box[0]))), max(0, int(np.floor(box[1]))),
+            min(crop_w, int(np.ceil(box[2]))), min(crop_h, int(np.ceil(box[3]))))
+    return crop, rect, box
+
+
 def paste_objects(
     image: np.ndarray, labels: np.ndarray, pool: list[dict], classes: list[int], num_objects: int,
     rng: np.random.Generator, settings: dict,
@@ -141,26 +161,32 @@ def paste_objects(
     for _ in range(num_objects if available else 0):
         class_id = available[int(rng.integers(len(available)))]
         instance = by_class[class_id][int(rng.integers(len(by_class[class_id])))]
-        crop = instance["pixels"]
+        crop, rect, box = _scaled_instance(instance, width / instance["source_width"]
+                                           if settings.get("scale_by_width") else 1.0)
+        if min(box[2] - box[0], box[3] - box[1]) < settings.get("min_side_px", 4):
+            continue  # shrunk below what the pool admits as a labelable object
         crop_h, crop_w = crop.shape[:2]
         place = find_free_position(crop_w, crop_h, width, height, occupied, rng,
                                    settings.get("margin_px", 2), settings.get("placement_tries", 50))
         if place is None:
             continue
-        cx1, cy1 = instance["crop"][:2]
-        bx1, by1, bx2, by2 = instance["box"]
-        rect = (int(np.floor(bx1)) - cx1, int(np.floor(by1)) - cy1, int(np.ceil(bx2)) - cx1, int(np.ceil(by2)) - cy1)
         alpha = ring_alpha(crop_h, crop_w, rect, ring)[..., None]
         region = out[place[1]:place[3], place[0]:place[2]].astype(np.float32)
         out[place[1]:place[3], place[0]:place[2]] = (alpha * crop + (1 - alpha) * region).round().astype(image.dtype)
         occupied = np.vstack([occupied, place[None].astype(float)])
-        # label = original float box moved by the paste offset
-        dx, dy = place[0] - cx1, place[1] - cy1
-        new_rows.append([class_id, (bx1 + bx2) / 2 / width + dx / width, (by1 + by2) / 2 / height + dy / height,
+        # label = the (scaled) float box, in crop coordinates, moved to the paste position
+        bx1, by1, bx2, by2 = box[0] + place[0], box[1] + place[1], box[2] + place[0], box[3] + place[1]
+        new_rows.append([class_id, (bx1 + bx2) / 2 / width, (by1 + by2) / 2 / height,
                          (bx2 - bx1) / width, (by2 - by1) / height])
         pasted.append(class_id)
     new_labels = np.vstack([labels, np.array(new_rows)]) if new_rows else labels
     return out, new_labels, pasted
+
+
+_WRITE_PARAMS = {
+    "png": lambda settings: [],
+    "jpg": lambda settings: [cv2.IMWRITE_JPEG_QUALITY, int(settings.get("jpeg_quality", 95))],
+}
 
 
 def _format_labels(labels: np.ndarray) -> str:
@@ -194,6 +220,10 @@ def generate_copy_paste(image_paths: list[Path], out_root: Path, settings: dict,
     low, high = settings.get("objects_per_image", [1, 3])
     if not 0 < low <= high:
         raise ValueError(f"objects_per_image must satisfy 0 < low <= high, got {[low, high]}")
+    output_format = settings.get("output_format", "png")
+    if output_format not in _WRITE_PARAMS:
+        raise ValueError(f"output_format must be one of {sorted(_WRITE_PARAMS)}, got {output_format!r}")
+    write_params = _WRITE_PARAMS[output_format](settings)
     out_dir = out_root / f"copy_paste_{settings_hash(settings, seed)}"
     (out_dir / "images").mkdir(parents=True, exist_ok=True)
     (out_dir / "labels").mkdir(parents=True, exist_ok=True)
@@ -202,7 +232,7 @@ def generate_copy_paste(image_paths: list[Path], out_root: Path, settings: dict,
     jobs = []
     for index, path in enumerate(image_paths):
         for variant in range(int(settings.get("variants_per_image", 1))):
-            target = out_dir / "images" / f"{path.stem}_cp{variant}.png"
+            target = out_dir / "images" / f"{path.stem}_cp{variant}.{output_format}"
             jobs.append((index, variant, path, target))
     missing = [job for job in jobs if not (job[3].exists() and label_path_for(job[3]).exists())]
     if missing:
@@ -216,8 +246,8 @@ def generate_copy_paste(image_paths: list[Path], out_root: Path, settings: dict,
         new_image, new_labels, _ = paste_objects(image, labels, pool, classes,
                                                  int(rng.integers(low, high + 1)), rng, settings)
         label_path_for(target).write_text(_format_labels(new_labels))
-        partial = target.with_name(target.stem + ".partial.png")
-        if not cv2.imwrite(str(partial), new_image):
+        partial = target.with_name(f"{target.stem}.partial{target.suffix}")
+        if not cv2.imwrite(str(partial), new_image, write_params):
             raise OSError(f"cannot write {partial}")
         partial.replace(target)  # image last and atomic: its presence marks a complete pair
     variants = [job[3] for job in jobs]

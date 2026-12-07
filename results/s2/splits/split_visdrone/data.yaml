@@ -1,0 +1,15 @@
+path: /tmp/ltod_data/VisDrone
+train: /kaggle/working/ltod_outputs/splits/split_visdrone/train.txt
+val: /kaggle/working/ltod_outputs/splits/split_visdrone/val.txt
+test: /kaggle/working/ltod_outputs/splits/split_visdrone/test.txt
+names:
+  0: pedestrian
+  1: people
+  2: bicycle
+  3: car
+  4: van
+  5: truck
+  6: tricycle
+  7: awning-tricycle
+  8: bus
+  9: motor

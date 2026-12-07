@@ -11,6 +11,7 @@ that already finished is skipped (marker file `train_done.json`).
 
 import argparse
 import json
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -22,6 +23,7 @@ from ultralytics.models.yolo.detect import DetectionTrainer
 _LONG_TAIL_SUPPORTED_FAMILIES = ("yolo11", "yolo26", "rtdetr")
 _MODEL_CLASS_BY_FAMILY = {"yolo11": YOLO, "yolo26": YOLO, "rtdetr": RTDETR}
 
+from src.data.classes import load_class_names
 from src.data.prepare_dataset import write_dataset_yaml
 from src.data.split import materialize_split
 from src.losses.class_balanced import class_balanced_weights
@@ -196,7 +198,7 @@ def resolve_data_yaml(config: dict, output_root: Path) -> Path:
     if config.get("split"):
         return materialize_split(config["split"], output_root / "splits" / config["split"].stem)
     dataset_root = resolve_dataset_root(config["data"])
-    return write_dataset_yaml(dataset_root, output_root / "dataset.yaml")
+    return write_dataset_yaml(dataset_root, output_root / "dataset.yaml", load_class_names(config["data"]))
 
 
 def checkpoint_is_final(last_pt: Path) -> bool:
@@ -224,8 +226,20 @@ def readable_checkpoint(last_pt: Path) -> bool:
     except Exception as exc:  # truncated/corrupt pickle or zip: any load error means unusable
         corrupt = last_pt.with_suffix(".pt.corrupt")
         last_pt.rename(corrupt)
-        print(f"[warn] {last_pt} is unreadable ({type(exc).__name__}); moved to {corrupt.name}, training restarts")
-        return False
+        print(f"[warn] {last_pt} is unreadable ({type(exc).__name__}); moved to {corrupt.name}")
+    # During training Ultralytics writes best.pt in the same resumable format (with optimizer state),
+    # so resuming from it loses only the epochs since the best one, instead of the whole run
+    # (a session time limit can cut the write of last.pt; restarting would waste hours of GPU time).
+    best = last_pt.with_name("best.pt")
+    try:
+        if best.exists() and not checkpoint_is_final(best):
+            shutil.copy2(best, last_pt)
+            print(f"[warn] resuming from {best.name} instead")
+            return True
+    except Exception as exc:  # best.pt unreadable too: nothing left to resume from
+        print(f"[warn] {best} is unreadable as well ({type(exc).__name__})")
+    print("[warn] training restarts from scratch")
+    return False
 
 
 def prepare_derived_data(

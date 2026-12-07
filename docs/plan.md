@@ -3,6 +3,27 @@
 > 這份計畫在動工前經過確認（2026-12）。數字欄位一律來自實際結果檔，
 > 還沒跑的寫「未測」；本文件只描述**怎麼做與為什麼**，不放結果。
 
+## 更新（2026-12）：改用 VisDrone、改在 Kaggle 執行
+
+原本的 4 類課程資料集只能從課程的 Kaggle 競賽頁面取得，目前已無法取得；免費 Colab 也無法由
+AI 工具直接操作。因此在任何新結果產生之前做了兩個更換，下面各節的方法不變，只有資料與平台不同：
+
+- **資料集 → VisDrone2019-DET**：同樣是無人機空拍、小物件、長尾，可公開下載（Ultralytics 的鏡像）。
+  10 類；官方 val（548 張）當 test，官方 train 切 200 張 val，剩下的以 seed 0 抽 1000 張訓練
+  （`configs/data/split_visdrone.yaml`）。抽樣是為了放進免費 GPU 額度，規模也和原本的 760 張相近。
+- **下文提到 person / hov 的地方**：判準本身改寫成「每個 AP 低的類別」都適用
+  （`src/experiments/diagnose.py`）。VisDrone 裡「小」的候選是 pedestrian / people，「少」的候選是
+  tricycle / awning-tricycle / bus；A3 copy-paste 貼的是後三類（訓練抽樣中實例最少的三類）。
+- **RFS 門檻**維持 t = 0.5：在訓練抽樣上給 awning-tricycle 1.66、tricycle 1.40、bus 1.27、bicycle 1.09 倍，其他類別 1 倍。
+- **執行平台 → Kaggle 私人 script kernel（T4）**：`scripts/kaggle_push.py` 產生 kernel，
+  kernel 在固定 commit 上 clone、在 session 內下載資料集（不上傳），12 小時上限前停止訓練並留下完成標記，
+  後一段以 `kernel_sources` 讀前一段的輸出續跑。下文的「Colab」步驟在 Kaggle 上的對應是同名的 run_plan 步驟。
+- **評估限制**：VisDrone 的 ignored regions 沒有排除（官方工具會排除），分數和官方工具不同（差距未量測），但所有設定一致。
+- **S2 開跑前要先決定的事**（審查提出，S1 結果回來才能決定）：
+  - A3 是否要跑：照 S1 診斷決定；不跑就在 `s2.yaml` 把 A3 設成 `train: false` 後再推 S2。
+  - copy-paste 的解析度問題：VisDrone 畫面大小不一（960×540 到 2000×1500），從大畫面剪下的物件貼到小畫面會過大。
+    跑 A3 之前要改成依來源／目標畫面寬度縮放，或只在同解析度的畫面之間貼；貼好的圖也改存 JPEG，避免「沒有壓縮痕跡」成為線索。
+
 ## 要解決的弱點
 
 | # | 弱點 | 對策 |

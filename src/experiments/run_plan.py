@@ -19,7 +19,8 @@ import yaml
 
 from src.data.split import materialize_split
 from src.evaluation.bootstrap import bootstrap_ap, paired_bootstrap_delta
-from src.evaluation.map_eval import _CLASS_NAMES, parse_ground_truth_for_images, parse_predictions_csv
+from src.data.classes import load_class_names
+from src.evaluation.map_eval import parse_ground_truth_for_images, parse_predictions_csv
 from src.evaluation.matching import class_ap, match_class
 from src.training.train import load_model_config, load_train_config, run_name, run_training
 
@@ -91,6 +92,11 @@ def inference_variants(plan: dict, output_root: Path) -> list[dict]:
 def evaluation_entries(plan: dict, output_root: Path) -> list[dict]:
     """Everything that gets scored on the test set: trained runs, then inference variants."""
     return planned_runs(plan, output_root) + inference_variants(plan, output_root)
+
+
+def class_names(plan: dict, output_root: Path) -> dict[int, str]:
+    """Class names of the plan's dataset, as written into the split's data.yaml."""
+    return load_class_names(split_dir(plan, output_root) / "data.yaml")
 
 
 def test_images(plan: dict, output_root: Path) -> list[Path]:
@@ -170,7 +176,8 @@ def _same_evaluation(source: dict, run: dict, settings: dict) -> bool:
             and source.get("max_det") == settings["max_det"])
 
 
-def evaluate_run(run: dict, images: list[Path], ground_truths: list[dict], settings: dict) -> dict:
+def evaluate_run(run: dict, images: list[Path], ground_truths: list[dict], settings: dict,
+                 names: dict[int, str]) -> dict:
     """Predict on the held-out test images with best.pt, then score.
 
     Skipped if already done with the same settings; if the plan's evaluation
@@ -193,18 +200,18 @@ def evaluate_run(run: dict, images: list[Path], ground_truths: list[dict], setti
     imgsz = config.get("imgsz", model_config["input_size"])
     csv_path = predict_to_csv(model, images, run["predictions"], settings["conf"], settings["max_det"], imgsz,
                               run["sliced"])
-    metrics = score_predictions(csv_path, ground_truths)
+    metrics = score_predictions(csv_path, ground_truths, names)
     metrics["source"] = {"predictions": str(csv_path), "weights": str(weights), "imgsz": imgsz,
                          "sliced": run["sliced"], **settings}
     metrics_path.write_text(json.dumps(metrics, indent=2))
     return metrics
 
 
-def score_predictions(csv_path: Path, ground_truths: list[dict]) -> dict:
-    """AP50:95 and AP50 per class plus their means, from a predictions CSV."""
+def score_predictions(csv_path: Path, ground_truths: list[dict], names: dict[int, str]) -> dict:
+    """AP50:95 and AP50 per class (classes with test ground truth only) plus their means."""
     detections = parse_predictions_csv(csv_path)
     result = {"per_class": {}}
-    for class_id, name in _CLASS_NAMES.items():
+    for class_id, name in names.items():
         if any(g["class_id"] == class_id for g in ground_truths):
             aps = class_ap(match_class(detections, ground_truths, class_id))
             result["per_class"][name] = {"ap50_95": float(aps.mean()), "ap50": float(aps[0])}
@@ -214,7 +221,14 @@ def score_predictions(csv_path: Path, ground_truths: list[dict]) -> dict:
 
 
 def step_train(plan: dict, output_root: Path, scratch_root: Path | None = None) -> None:
-    """Train every planned run; runs marked `train: false` (owned by an earlier stage) are only checked."""
+    """Train every planned run; runs marked `train: false` (owned by an earlier stage) are only checked.
+
+    A run that raises (e.g. out of memory) does not stop the runs after it --
+    on a GPU session with a time limit that would waste the rest of it. The
+    failures are raised together at the end. KeyboardInterrupt (the session
+    budget's stop signal) is not caught and stops training at once.
+    """
+    failed = []
     for run in planned_runs(plan, output_root):
         if not run["train"]:
             if not (run["run_dir"] / "train_done.json").exists():
@@ -222,17 +236,25 @@ def step_train(plan: dict, output_root: Path, scratch_root: Path | None = None) 
                       "finish it with that stage's notebook (this plan will not train it, to avoid two "
                       "sessions writing the same run)")
             continue
-        run_training(run["config_path"], run["seed"], output_root, scratch_root=scratch_root)
+        try:
+            run_training(run["config_path"], run["seed"], output_root, scratch_root=scratch_root)
+        except Exception as exc:  # any failure of one run; reported below, the next run still trains
+            print(f"[failed] {run['run_dir'].name}: {type(exc).__name__}: {exc}", flush=True)
+            failed.append(run["run_dir"].name)
+    if failed:
+        total = sum(1 for r in planned_runs(plan, output_root) if r["train"])
+        raise RuntimeError(f"{len(failed)} of {total} runs failed: {', '.join(failed)}")
 
 
 def step_evaluate(plan: dict, output_root: Path) -> None:
     images = test_images(plan, output_root)
     ground_truths = parse_ground_truth_for_images(images)
+    names = class_names(plan, output_root)
     for run in evaluation_entries(plan, output_root):
         if not (run["run_dir"] / "train_done.json").exists():
             print(f"[wait] {run['run_dir'].name} has not finished training; skipped")
             continue
-        metrics = evaluate_run(run, images, ground_truths, plan["evaluation"])
+        metrics = evaluate_run(run, images, ground_truths, plan["evaluation"], names)
         print(f"{run['config_name']} ({run['run_dir'].name}): test mAP50-95 = {metrics['map50_95']:.4f}")
 
 
@@ -255,10 +277,10 @@ def _completed_by_config(plan: dict, output_root: Path) -> dict[str, list[dict]]
     return grouped
 
 
-def _matches_for(run: dict, ground_truths: list[dict]) -> dict:
+def _matches_for(run: dict, ground_truths: list[dict], names: dict[int, str]) -> dict:
     detections = parse_predictions_csv(run["predictions"])
     present = {g["class_id"] for g in ground_truths}
-    return {name: match_class(detections, ground_truths, cid) for cid, name in _CLASS_NAMES.items() if cid in present}
+    return {name: match_class(detections, ground_truths, cid) for cid, name in names.items() if cid in present}
 
 
 def summarize_config(runs: list[dict]) -> dict:
@@ -287,7 +309,8 @@ def step_summarize(plan: dict, output_root: Path) -> dict:
     ground_truths = parse_ground_truth_for_images(images)
     image_ids = list(range(1, len(images) + 1))
     boot = plan["bootstrap"]
-    matches = {name: [_matches_for(r, ground_truths) for r in runs] for name, runs in grouped.items()}
+    names = class_names(plan, output_root)
+    matches = {name: [_matches_for(r, ground_truths, names) for r in runs] for name, runs in grouped.items()}
 
     summary = {"test_images": len(images), "configs": {}, "comparisons": []}
     for name, runs in grouped.items():
@@ -464,7 +487,8 @@ def step_diagnose(plan: dict, output_root: Path) -> None:
         if name not in grouped:
             print(f"[wait] {name} has no evaluated runs; skipped")
             continue
-        diag = diagnose_runs([r["predictions"] for r in grouped[name]], images, train_images)
+        diag = diagnose_runs([r["predictions"] for r in grouped[name]], images, train_images,
+                             class_names(plan, output_root))
         (out / f"diagnostics_{name}.json").write_text(json.dumps(diag, indent=2))
         plot_figures(name, diag, out / "figures")
         sections.append(render_markdown(name, diag))

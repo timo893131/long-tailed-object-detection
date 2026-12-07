@@ -1,18 +1,22 @@
-"""Stage-1 diagnosis: where does AP go, and is `person` a small-object or a rare-class problem?
+"""Stage-1 diagnosis: where does AP go, and is a weak class a small-object or a rare-class problem?
 
 For every seed of a config: size-stratified AP and a TIDE-style error
 breakdown on the held-out test set; then mean ± std across seeds. Box-size
 distributions are computed from labels of the train and test splits. Figures
 are plots only (no dataset imagery), so they can be published.
 
-How the person question is decided (written down before seeing results):
-- If person's AP within the *small* bin is close to the other classes' small-bin
-  AP, and most person boxes are small, the deficit is a size effect.
-- If person stays far below other classes *within the same size bin*, size
-  alone does not explain it, and class-level causes (few/ambiguous samples,
-  confusion) are next.
-- Instance counts alone already argue against "too few samples": hov has fewer
-  instances than person (see the class table) yet much higher AP in earlier runs.
+How "small or few" is decided for each low-AP class (written down before
+seeing results; VisDrone has both kinds of candidates -- tiny pedestrian /
+people boxes and rare tricycle / awning-tricycle / bus):
+- If the class's AP within a size bin is close to the other classes' AP in the
+  same bin, and most of its boxes fall in the small bin, the deficit is a size
+  effect -> resolution / sliced inference (A4, A5).
+- If it stays far below other classes *within the same size bin*, size alone
+  does not explain it; class-level causes (few samples, confusion with a
+  similar class -- read the classification-error pairs) come next -> RFS /
+  copy-paste (A2, A3).
+- Instance counts are not the deciding evidence on their own: on the earlier
+  4-class dataset, hov had fewer instances than person yet much higher AP.
 """
 
 import json
@@ -25,10 +29,10 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
 from src.evaluation.error_analysis import ERROR_TYPES, error_breakdown  # noqa: E402
-from src.evaluation.map_eval import _CLASS_NAMES, parse_ground_truth_for_images, parse_predictions_csv  # noqa: E402
+from src.evaluation.map_eval import parse_ground_truth_for_images, parse_predictions_csv  # noqa: E402
 from src.evaluation.size_ap import SIZE_BINS, size_distribution, size_stratified_ap  # noqa: E402
 
-_BLUE, _ORANGE, _AQUA, _YELLOW = "#257de0", "#f47230", "#00b894", "#f2a600"
+_BLUE = "#257de0"
 
 
 def _stat(values):
@@ -38,7 +42,8 @@ def _stat(values):
     return {"mean": float(arr.mean()), "std": float(arr.std(ddof=1)) if len(arr) > 1 else None, "n": len(arr)}
 
 
-def diagnose_runs(prediction_csvs: list[Path], test_images: list[Path], train_images: list[Path]) -> dict:
+def diagnose_runs(prediction_csvs: list[Path], test_images: list[Path], train_images: list[Path],
+                  class_names: dict[int, str]) -> dict:
     """Aggregate per-seed diagnostics for one config from its seeds' test-set prediction CSVs."""
     test_gts = parse_ground_truth_for_images(test_images)
     per_seed = []
@@ -46,14 +51,14 @@ def diagnose_runs(prediction_csvs: list[Path], test_images: list[Path], train_im
         dets = parse_predictions_csv(csv_path)
         per_seed.append({
             "run": csv_path.parent.name,
-            "size_ap": size_stratified_ap(dets, test_gts, _CLASS_NAMES),
-            "errors": error_breakdown(dets, test_gts, _CLASS_NAMES),
+            "size_ap": size_stratified_ap(dets, test_gts, class_names),
+            "errors": error_breakdown(dets, test_gts, class_names),
         })
     size_ap = {
         cls: {b: {"ap50_95": _stat([s["size_ap"][cls][b]["ap50_95"] for s in per_seed]),
                   "ap50": _stat([s["size_ap"][cls][b]["ap50"] for s in per_seed]),
                   "num_gt": per_seed[0]["size_ap"][cls][b]["num_gt"]} for b in SIZE_BINS}
-        for cls in _CLASS_NAMES.values()
+        for cls in class_names.values()
     }
     errors = {
         "delta_ap50": {e: _stat([s["errors"]["delta_ap50"][e] for s in per_seed]) for e in ERROR_TYPES},
@@ -68,8 +73,8 @@ def diagnose_runs(prediction_csvs: list[Path], test_images: list[Path], train_im
         "size_stratified_ap": size_ap,
         "errors": errors,
         "size_distribution": {
-            "test": size_distribution(test_gts, _CLASS_NAMES),
-            "train": size_distribution(parse_ground_truth_for_images(train_images), _CLASS_NAMES),
+            "test": size_distribution(test_gts, class_names),
+            "train": size_distribution(parse_ground_truth_for_images(train_images), class_names),
         },
         "per_seed": per_seed,
     }
@@ -125,16 +130,17 @@ def plot_figures(name: str, diag: dict, out_dir: Path) -> list[Path]:
     fig.savefig(paths[-1], facecolor="white")
     plt.close(fig)
 
-    fig, ax = plt.subplots(figsize=(7, 3.6), dpi=200)
+    fig, ax = plt.subplots(figsize=(9, 4), dpi=200)
     classes = list(diag["size_stratified_ap"])
     width = 0.8 / len(classes)
-    for i, (cls, color) in enumerate(zip(classes, (_BLUE, _ORANGE, _AQUA, _YELLOW))):
+    colors = plt.cm.tab10(np.arange(len(classes)) % 10)  # one colour per class; zip() with 4 dropped classes
+    for i, (cls, color) in enumerate(zip(classes, colors)):
         vals = [100 * (diag["size_stratified_ap"][cls][b]["ap50_95"]["mean"] or 0) for b in SIZE_BINS]
         ax.bar(np.arange(len(SIZE_BINS)) + i * width - 0.4 + width / 2, vals, width * 0.92, color=color, label=cls, zorder=3)
     ax.set_xticks(range(len(SIZE_BINS)), list(SIZE_BINS))
     ax.set_ylabel("AP50-95 (%)")
     ax.set_title(f"AP by object size — {name}", loc="left", fontsize=11, fontweight="bold")
-    ax.legend(frameon=False, ncol=4, fontsize=8)
+    ax.legend(frameon=False, ncol=5, fontsize=7)
     ax.grid(axis="y", color="#e6e6e6", zorder=0)
     for s in ("top", "right", "left"):
         ax.spines[s].set_visible(False)

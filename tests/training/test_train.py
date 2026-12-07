@@ -283,6 +283,28 @@ class TestReadableCheckpoint:
         assert not bad.exists()
         assert (tmp_path / "last.pt.corrupt").exists()
 
+    def test_corrupt_last_falls_back_to_an_unfinished_best(self, tmp_path):
+        import torch
+
+        from src.training.train import readable_checkpoint
+
+        bad = tmp_path / "last.pt"
+        bad.write_bytes(b"PK\x03\x04truncated")
+        torch.save({"epoch": 41}, tmp_path / "best.pt")
+        assert readable_checkpoint(bad) is True
+        assert torch.load(bad, weights_only=False)["epoch"] == 41
+        assert (tmp_path / "last.pt.corrupt").exists() and (tmp_path / "best.pt").exists()
+
+    def test_corrupt_last_with_a_final_best_still_restarts(self, tmp_path):
+        import torch
+
+        from src.training.train import readable_checkpoint
+
+        bad = tmp_path / "last.pt"
+        bad.write_bytes(b"truncated")
+        torch.save({"epoch": -1}, tmp_path / "best.pt")  # stripped: cannot be resumed
+        assert readable_checkpoint(bad) is False and not bad.exists()
+
     def test_good_checkpoint_is_kept(self, tmp_path):
         import torch
 

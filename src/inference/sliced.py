@@ -1,9 +1,11 @@
 """Sliced (tiled) inference for small objects, implemented here instead of adding SAHI.
 
-The detector is trained on the whole 1920-px frame resized to `imgsz`, so a
-20-px person shrinks to ~10 px. Predicting overlapping full-resolution tiles
-at the same `imgsz` shows the model those objects at 2x the scale; a pass on
-the whole frame is kept for objects larger than a tile. Detections from all
+The detector is trained on the whole frame resized to `imgsz`, so on a
+1360-1920 px wide aerial frame a 15-px pedestrian shrinks to 8-11 px.
+Predicting overlapping full-resolution tiles at the same `imgsz` shows the
+model those objects at frame_width / imgsz times that scale (1x when the frame
+is no wider than a tile -- then slicing changes nothing); a pass on the whole frame is kept
+for objects larger than a tile. Detections from all
 passes are shifted back to frame coordinates and merged with class-wise NMS.
 
 An object cut by a tile border yields a truncated box whose IoU with the full
@@ -13,7 +15,7 @@ overlap an object narrower than the overlap lies whole inside a neighbouring
 tile, and larger ones are found by the full-frame pass.
 
 Limitations, stated with every A5 result: the merge is plain NMS (no
-SAHI-style box merging), and tiles show objects at 2x the scale A0 saw in
+SAHI-style box merging), and tiles show objects up to 2x the scale A0 saw in
 training (it trained on whole frames shrunk to imgsz), which may be outside
 what it learned. A negative A5 result therefore means "this simple slicing
 does not help A0", not "slicing cannot help".

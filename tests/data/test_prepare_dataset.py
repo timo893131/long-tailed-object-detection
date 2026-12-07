@@ -54,7 +54,7 @@ class TestWriteDatasetYaml:
         dataset_root.mkdir()
         output_path = tmp_path / "generated" / "dataset.yaml"
 
-        result = write_dataset_yaml(dataset_root, output_path)
+        result = write_dataset_yaml(dataset_root, output_path, {0: "car", 1: "hov", 2: "person", 3: "motorcycle"})
 
         assert result == output_path
         assert output_path.exists()
@@ -69,6 +69,6 @@ class TestWriteDatasetYaml:
         dataset_root.mkdir()
         output_path = tmp_path / "nested" / "dir" / "dataset.yaml"
 
-        write_dataset_yaml(dataset_root, output_path)
+        write_dataset_yaml(dataset_root, output_path, {0: "car"})
 
         assert output_path.exists()

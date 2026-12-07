@@ -1,16 +1,18 @@
 # A3 -- A0 + offline copy-paste of rare-class objects (src/data/copy_paste.py).
 # Single change vs A0: every training frame gets one extra variant with 1-4
-# hov / person / motorcycle box crops (taken only from training frames) pasted
+# tricycle / awning-tricycle / bus box crops -- the three classes with the
+# fewest instances in the training sample (621 / 414 / 956 vs 23,155 car) --
+# (taken only from training frames) pasted
 # at their original pixel size onto free ground. The list becomes originals +
 # variants and the epoch count is halved (match_iterations) -- together with
 # the mosaic-free tail and warm-up -- so A3 takes the same number of gradient
 # steps as A0. Each training seed generates its own pasted set.
 #
 # Run it only if the S1 diagnosis says the rare classes are short of examples
-# rather than mainly too small (docs/plan.md, "person: small or few").
+# rather than mainly too small (docs/plan.md, "small or few").
 name: abl_a3_yolo11n_copypaste
-data: ../data/dataset.yaml
-split: ../data/split_s1.yaml
+data: ../data/visdrone.yaml
+split: ../data/split_visdrone.yaml
 model: ../models/yolo11.yaml
 epochs: 60 # before matching; the run's real count is in train_data_report.json
 batch: 16
@@ -18,7 +20,7 @@ long_tail:
   enabled: false
 train_data:
   copy_paste:
-    classes: [1, 2, 3] # hov, person, motorcycle
+    classes: [6, 7, 8] # tricycle, awning-tricycle, bus
     variants_per_image: 1
     objects_per_image: [1, 4]
     feather_px: 2
@@ -26,4 +28,4 @@ train_data:
   match_iterations: true
 train_overrides:
   cache: ram
-  workers: 2
+  workers: 4 # Kaggle T4 sessions have 4 vCPUs

@@ -2,8 +2,8 @@
 # to check that conclusions from the YOLO11n ablations transfer. Batch 8 keeps
 # 1280px training within a 16 GB T4.
 name: confirm_yolo26s_baseline
-data: ../data/dataset.yaml
-split: ../data/split_s1.yaml
+data: ../data/visdrone.yaml
+split: ../data/split_visdrone.yaml
 model: ../models/yolo26s.yaml
 epochs: 60
 batch: 8
@@ -11,4 +11,4 @@ long_tail:
   enabled: false
 train_overrides:
   cache: ram
-  workers: 2
+  workers: 4 # Kaggle T4 sessions have 4 vCPUs

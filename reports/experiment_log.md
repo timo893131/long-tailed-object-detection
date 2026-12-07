@@ -1,5 +1,9 @@
 # Experiment Log — 2026-07-18 夜間迭代
 
+> **歷史紀錄**:這裡的數字來自專案早期的 4 類課程資料集(car/hov/person/motorcycle),
+> 該資料集已無法取得,專案自 2026-12 起改用 VisDrone2019-DET。這些結果不能和
+> VisDrone 上的新結果比較;新結果見 README §5 與 `results/`。
+
 > 這份文件記錄一夜自主排程的訓練實驗:跑了什麼、結果如何、遇到什麼問題、
 > 得出什麼結論。所有原始訓練 log 保留在 `outputs/runs/<name>/`(gitignore,
 > 不進版控),數字全部來自各自資料夾裡的 `results.csv` 或 log 檔案的最終驗證輸出。

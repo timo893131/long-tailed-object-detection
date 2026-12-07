@@ -1,8 +1,8 @@
 # Stage 1: evaluation design + diagnosis. Consumed by src/experiments/run_plan.py.
 name: s1
-split: ../data/split_s1.yaml
+split: ../data/split_visdrone.yaml
 
-# Short timing runs on Colab's T4 for every model/resolution the project will
+# Short timing runs on the T4 (Kaggle) for every model/resolution the project will
 # use, so the GPU-hour budget is projected from measurements, not guesses.
 pilot:
   epochs: 3
@@ -37,4 +37,4 @@ budget_projection:
   - config: ../train/abl_a4_yolo11n_1280.yaml
     runs: 3
   - config: ../train/confirm_yolo26s_baseline.yaml
-    runs: 4 # baseline + best recipe x 2 seeds (free-Colab reduction)
+    runs: 4 # baseline + best recipe x 2 seeds (free-GPU reduction)

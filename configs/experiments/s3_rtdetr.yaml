@@ -1,8 +1,8 @@
 # Optional: RT-DETR-l with and without its new class-balanced loss.
-# Outside the free-Colab budget (see the configs), so the README reports these
+# Outside the free GPU budget (see the configs), so the README reports these
 # as "未測" unless this plan has actually been run.
 name: s3_rtdetr
-split: ../data/split_s1.yaml
+split: ../data/split_visdrone.yaml
 
 runs:
   - config: ../train/abl_rtdetr_l_baseline.yaml

@@ -1,18 +1,22 @@
-"""Stage-1 diagnosis: where does AP go, and is `person` a small-object or a rare-class problem?
+"""Stage-1 diagnosis: where does AP go, and is a weak class a small-object or a rare-class problem?
 
 For every seed of a config: size-stratified AP and a TIDE-style error
 breakdown on the held-out test set; then mean ± std across seeds. Box-size
 distributions are computed from labels of the train and test splits. Figures
 are plots only (no dataset imagery), so they can be published.
 
-How the person question is decided (written down before seeing results):
-- If person's AP within the *small* bin is close to the other classes' small-bin
-  AP, and most person boxes are small, the deficit is a size effect.
-- If person stays far below other classes *within the same size bin*, size
-  alone does not explain it, and class-level causes (few/ambiguous samples,
-  confusion) are next.
-- Instance counts alone already argue against "too few samples": hov has fewer
-  instances than person (see the class table) yet much higher AP in earlier runs.
+How "small or few" is decided for each low-AP class (written down before
+seeing results; VisDrone has both kinds of candidates -- tiny pedestrian /
+people boxes and rare tricycle / awning-tricycle / bus):
+- If the class's AP within a size bin is close to the other classes' AP in the
+  same bin, and most of its boxes fall in the small bin, the deficit is a size
+  effect -> resolution / sliced inference (A4, A5).
+- If it stays far below other classes *within the same size bin*, size alone
+  does not explain it; class-level causes (few samples, confusion with a
+  similar class -- read the classification-error pairs) come next -> RFS /
+  copy-paste (A2, A3).
+- Instance counts are not the deciding evidence on their own: on the earlier
+  4-class dataset, hov had fewer instances than person yet much higher AP.
 """
 
 import json

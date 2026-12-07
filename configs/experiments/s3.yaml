@@ -1,7 +1,7 @@
 # Stage 3: does the YOLO11n conclusion hold on a stronger model, and what does
 # each model cost at inference time on a T4?
 name: s3
-split: ../data/split_s1.yaml
+split: ../data/split_visdrone.yaml
 
 runs:
   # A0 / A4 belong to stages 1-2 (train: false = evaluated here, never trained);
@@ -13,7 +13,7 @@ runs:
     seeds: [0, 1, 2]
     train: false
   - config: ../train/confirm_yolo26s_baseline.yaml
-    seeds: [0, 1] # free-Colab reduction from 3 seeds, decided in the S1 plan
+    seeds: [0, 1] # free-GPU reduction from 3 seeds, decided in the S1 plan
   # The YOLO26s "best recipe" run is added here only after the S2 paired
   # comparisons show which single factor (if any) has a CI that excludes 0.
   # Adding it before seeing S2 would mean choosing on a hunch.

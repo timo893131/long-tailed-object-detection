@@ -4,16 +4,18 @@
 # attack the long tail from different sides, which is why both are tested.
 #
 # threshold t: a class seen in fewer than t of the training images gets
-# r(c) = sqrt(t / f(c)) > 1. LVIS uses t = 0.001 for 1,203 classes; with only
-# 4 classes and car in almost every frame, t = 0.5 repeats images of any class
-# found in under half of the frames and leaves car-only frames at 1x. The
-# factors actually used are written to runs/<run>/train_data_report.json.
+# r(c) = sqrt(t / f(c)) > 1. LVIS uses t = 0.001 for 1,203 classes; here 10
+# classes share crowded frames (car is in 95% of the 1000 training images,
+# awning-tricycle in 18%), so 0.001 would repeat nothing. t = 0.5 gives
+# r = 1.66 awning-tricycle, 1.40 tricycle, 1.27 bus, 1.09 bicycle, 1.00 for the
+# rest (image frequencies of the split_visdrone training sample). The factors
+# actually used are written to runs/<run>/train_data_report.json.
 #
 # match_iterations: the expanded list makes an epoch longer, so the epoch count
 # is shortened to keep the number of gradient steps equal to A0's.
 name: abl_a2_yolo11n_rfs
-data: ../data/dataset.yaml
-split: ../data/split_s1.yaml
+data: ../data/visdrone.yaml
+split: ../data/split_visdrone.yaml
 model: ../models/yolo11.yaml
 epochs: 60 # before matching; the run's real count is in train_data_report.json
 batch: 16
@@ -25,4 +27,4 @@ train_data:
   match_iterations: true
 train_overrides:
   cache: ram
-  workers: 2
+  workers: 4 # Kaggle T4 sessions have 4 vCPUs

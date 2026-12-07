@@ -3,8 +3,8 @@
 # classification term is weighted per class (ClassWeightedRTDETRModel).
 # Results "未測" unless configs/experiments/s3_rtdetr.yaml is run.
 name: abl_rtdetr_l_classbalanced
-data: ../data/dataset.yaml
-split: ../data/split_s1.yaml
+data: ../data/visdrone.yaml
+split: ../data/split_visdrone.yaml
 model: ../models/rtdetr.yaml
 epochs: 60
 batch: 4
@@ -14,4 +14,4 @@ long_tail:
   beta: 0.999
 train_overrides:
   cache: ram
-  workers: 2
+  workers: 4 # Kaggle T4 sessions have 4 vCPUs

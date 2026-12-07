@@ -1,10 +1,10 @@
 # Stage 2: single-factor ablations against A0 (YOLO11n @ 960, 3 seeds each).
 # A0's runs come from stage 1: `train: false` makes this plan evaluate them but
 # never train them, so an S1 session still running cannot collide with S2.
-# Runs are listed cheapest-to-decide first: if the free Colab quota runs out,
+# Runs are listed cheapest-to-decide first: if the free GPU quota runs out,
 # the remaining configs simply stay "未測" in the summary.
 name: s2
-split: ../data/split_s1.yaml
+split: ../data/split_visdrone.yaml
 
 runs:
   - config: ../train/abl_a0_yolo11n_baseline.yaml
@@ -20,8 +20,10 @@ runs:
     seeds: [0, 1, 2]
 
 # A5: sliced inference on the A0 checkpoints -- no training. 960-px tiles of the
-# 1920x1080 frame are predicted at imgsz 960 (2x the scale A0 saw objects at
-# in training), plus one full-frame pass; merged with class-wise NMS.
+# frame (VisDrone frames are mostly 1400x1050, up to 2000x1500) are predicted at
+# imgsz 960, i.e. at native resolution: objects appear ~1.5-2x larger than at
+# the downscaled full-frame scale A0 trained on. Plus one full-frame pass;
+# merged with class-wise NMS.
 inference_variants:
   - name: abl_a5_yolo11n_sliced
     base: abl_a0_yolo11n_baseline

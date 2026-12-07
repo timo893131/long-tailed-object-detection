@@ -1,0 +1,20 @@
+# VisDrone2019-DET (Tianjin University; https://github.com/VisDrone/VisDrone-Dataset),
+# downloaded and converted by `python -m src.data.download_visdrone --out data/visdrone`.
+# Academic / non-commercial use; never committed. `path` is relative to this file.
+path: ../../data/visdrone
+train: images/train # 6471 images
+val: images/val # 548 images -- used as the held-out TEST set by split_visdrone.yaml
+test: images/test # test-dev, 1610 images (not used)
+
+# Same ids and names as Ultralytics' VisDrone.yaml (checked by a test).
+names:
+  0: pedestrian
+  1: people
+  2: bicycle
+  3: car
+  4: van
+  5: truck
+  6: tricycle
+  7: awning-tricycle
+  8: bus
+  9: motor

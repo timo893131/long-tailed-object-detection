@@ -1,9 +1,10 @@
 """Sliced (tiled) inference for small objects, implemented here instead of adding SAHI.
 
-The detector is trained on the whole 1920-px frame resized to `imgsz`, so a
-20-px person shrinks to ~10 px. Predicting overlapping full-resolution tiles
-at the same `imgsz` shows the model those objects at 2x the scale; a pass on
-the whole frame is kept for objects larger than a tile. Detections from all
+The detector is trained on the whole frame resized to `imgsz`, so on a
+1400-2000 px wide aerial frame a 15-px pedestrian shrinks to 7-10 px.
+Predicting overlapping full-resolution tiles at the same `imgsz` shows the
+model those objects at 1.5-2x that scale; a pass on the whole frame is kept
+for objects larger than a tile. Detections from all
 passes are shifted back to frame coordinates and merged with class-wise NMS.
 
 An object cut by a tile border yields a truncated box whose IoU with the full

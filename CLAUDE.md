@@ -6,8 +6,9 @@
 
 ## 專案概述
 - 專案名稱:Long-Tailed Object Detection(空拍影像長尾物件偵測)
-- 一句話說明這是做什麼的:用 Ultralytics(YOLO11 / RT-DETR)針對長尾分布的
-  4 類空拍物件(car/hov/person/motorcycle)做偵測與長尾優化實驗
+- 一句話說明這是做什麼的:用 Ultralytics(YOLO11 / YOLO26 / RT-DETR)針對長尾分布的
+  空拍物件做偵測與長尾優化實驗。**目前資料集是 VisDrone2019-DET(10 類)**;
+  早期實驗用的 4 類課程資料集(car/hov/person/motorcycle)已無法取得,只留歷史紀錄
 - 主要使用者 / 商業目標:個人研究/學習專案,任務方向參考 NTU CVPDL 課程 HW2
   投影片,但**不實際送出 Kaggle 作業**,不受該投影片的比賽規則約束
   (見下方「專案特有的坑」第一條)
@@ -38,9 +39,12 @@
 - 推論/產生 submission CSV:
   `python -m src.inference.predict --weights <ckpt> --model-config configs/models/<家族>.yaml --images <dir>`
   (`--model-config` 決定載入 `YOLO` 還是 `RTDETR` 類別,跟 `train.py` 共用同一套判斷邏輯)
-- 用真實 predictions CSV + ground truth 算 mAP50:95(從零實作,不靠 Ultralytics):
-  `python -c "from pathlib import Path; from src.evaluation.map_eval import evaluate; print(evaluate(Path('<submission.csv>'), Path('data/content/dataset/labels/val'), Path('data/content/dataset/images/val')))"`
-- 資料集統計:`python -c "from pathlib import Path; from src.data.class_stats import count_objects_per_class; print(count_objects_per_class(Path('data/content/dataset/labels/train')))"`
+- 下載 VisDrone(約 2 GB,轉成 YOLO 格式並檢查數量):`python -m src.data.download_visdrone --out data/visdrone`
+- 用真實 predictions CSV + ground truth 算 mAP50:95(從零實作,不靠 Ultralytics;類別名稱一律從資料集 YAML 讀):
+  `python -c "from pathlib import Path; from src.data.classes import load_class_names; from src.evaluation.map_eval import evaluate; print(evaluate(Path('<submission.csv>'), Path('data/visdrone/labels/val'), Path('data/visdrone/images/val'), load_class_names(Path('configs/data/visdrone.yaml'))))"`
+- 資料集統計:`python -c "from pathlib import Path; from src.data.class_stats import count_objects_per_class; print(count_objects_per_class(Path('data/visdrone/labels/train')))"`
+- 在 Kaggle 免費 T4 跑一個階段(私人 script kernel;訓練不完就推 `--part 2` 接續):
+  `python scripts/kaggle_push.py --user <kaggle 帳號> --stage s1`
 - 跑一個階段的實驗計畫(可中斷續跑;步驟 split|pilot|train|evaluate|summarize|diagnose|package|all):
   `python -m src.experiments.run_plan --plan configs/experiments/s1.yaml --output-root outputs <step>`
   Colab 上用 `notebooks/colab_runner.ipynb`(S1)、`notebooks/colab_s2.ipynb`(S2)、`notebooks/colab_s3.ipynb`(S3),輸出放 Google Drive;
@@ -57,7 +61,8 @@
 - 命名慣例:config 檔案名對應其用途(如 `longtail_lossreweight.yaml`),
   不要用 `config1.yaml` 這種名字
 - 禁止事項:不要新增第三方套件,除非先詢問;不要在 `src/` 模組裡直接寫死
-  `data/` 底下的絕對路徑,一律透過 `configs/data/dataset.yaml` 傳入
+  `data/` 底下的絕對路徑或類別名稱,一律透過 `configs/data/*.yaml` 傳入
+  (`src/data/classes.py` 讀類別名稱、列出 PNG/JPEG 影像)
 
 ## 架構原則(Architecture)
 - 分層邊界:`src/data`(資料/統計)→ `src/losses`(長尾 loss)→
@@ -119,10 +124,13 @@
   「VRAM ≤ 12GB」「Kaggle 比賽規則/deadline」等規定**不適用於本專案**
   (本專案不會實際送出 Kaggle 作業)。任務定義、資料集、mAP50:95 評估方式
   仍照投影片方向走
-- `data/archive.zip`(3.5GB)只包含 train/val(950 張),**不含 Kaggle
-  測試集**(550 張);測試集本機目前沒有
-- 資料集長尾比例:car : hov ≈ 17.3 : 1(car 23275、motorcycle 5348、
-  person 3363、hov 1345),做長尾策略調參時以此為基準
+- **資料集是 VisDrone2019-DET**(`configs/data/visdrone.yaml`、切分
+  `configs/data/split_visdrone.yaml`):官方 val 548 張當 test;官方 train 切 200 張
+  val,再以 seed 0 抽 1000 張訓練。訓練抽樣的長尾比例 car : awning-tricycle ≈ 56 : 1
+  (car 23155、awning-tricycle 414,見 `results/local/split_visdrone_report.json`)。
+  影像是 JPEG,大小不一(多為 1400×1050)。VisDrone 僅限學術非商業用途,不進 repo
+- 舊的 4 類課程資料集(`configs/data/dataset.yaml`、`baseline*.yaml`、`longtail_*.yaml`)
+  已無法取得,那些 config 和 `reports/experiment_log.md` 的數字只是歷史紀錄,不可和 VisDrone 結果比較
 - `src/` 底下所有模組(`data`、`losses`、`training`、`inference`、
   `evaluation`、`analysis`)都已經是真正可運作的實作,沒有空殼了。
   `src/evaluation/map_eval.py` 的 mAP50:95 是從零實作(IoU 配對 + PR
@@ -152,10 +160,12 @@
   mAP 推論要用 `conf=0.001`,0.25 會截斷 PR 曲線。`src/evaluation/matching.py`
   是向量化的配對引擎,改它時要讓 `tests/evaluation/test_matching.py` 跟參考實作
   `compute_average_precision` 的對照測試保持全綠
-- 目前所有訓練實驗結果(YOLO11n/YOLO26s/YOLO26m/RT-DETR,加不加長尾)的
-  完整對照表跟結論在 `reports/experiment_log.md`。目前最好的結果是
-  RT-DETR baseline 的 mAP50-95 = 28.0%,加大模型/拉長訓練/TTA 都已經
-  試過沒有明顯幫助,看起來是 855 張訓練圖規模下的天花板
+- 舊資料集上的訓練結果(YOLO11n/YOLO26s/YOLO26m/RT-DETR)在 `reports/experiment_log.md`
+  (最好是 RT-DETR baseline mAP50-95 = 28.0%);VisDrone 上的新結果只來自
+  `results/s<k>/` 的結果檔,由 `src.analysis.readme_tables` 寫進 README
+- **Kaggle runner**(`kaggle/runner_template.py`):clone 固定 commit、在 session 內下載
+  VisDrone、輸出放 `/kaggle/working/ltod_outputs`(固定絕對路徑,split 清單和 last.pt 都靠它續跑);
+  下載輸出後刪掉資料快取,權重不進 repo
 
 ## 匯入其他檔案(視需要打開)
-- 實驗結果與結論:`reports/experiment_log.md`
+- 舊資料集的實驗結果與結論:`reports/experiment_log.md`

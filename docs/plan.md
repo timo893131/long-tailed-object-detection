@@ -135,3 +135,17 @@ AI 工具直接操作。因此在任何新結果產生之前做了兩個更換�
 第一次 Colab 執行會先跑計時測試（每種設定 3 個 epoch），用**實測**的每 epoch 秒數推算全部時數，
 寫在 `reports/s1/budget.md`。事前的粗估（S1＋S2 約 10–16 小時、全部約 20–30 小時）只用來排程，
 以實測值為準。
+
+## 收尾狀態（2026-12-08）
+
+- S1、S2 已完成，結果在 `results/s1/`、`results/s2/`，README 表格與主圖都由結果檔產生。
+- **S3 在收尾時仍在 Kaggle 上執行**（kernel `timchen8931/ltod-s3-p1`，commit 8f30505）：
+  YOLO26s @1280 兩個 seed、A6（1280＋切片推論）、YOLO26s＋切片推論，以及 T4 延遲測量。
+  README 裡這些列目前寫「未測」，等結果取回才會有數字。
+- S3 跑完後的接手步驟（不需要再訓練）：
+  1. `kaggle kernels output timchen8931/ltod-s3-p1 -p <空資料夾>`，只取 `s3_results.zip`；輸出中的權重和資料快取不進 repo。
+  2. 解壓到 `results/s3/`，刪掉 `test_predictions*.csv`（理由見 `results/README.md`），複製 `ltod_outputs/kaggle_stamp.json`。
+  3. `python -m src.analysis.readme_tables --results results`
+     與 `python -m src.analysis.ablation_figure --results results --split-report results/local/split_visdrone_report.json`。
+  4. 若 stamp 的 `training_finished` 是 false，推 `python scripts/kaggle_push.py --user timchen8931 --stage s3 --part 2` 接續。
+  5. 依 S3 數字決定 README §2 是否補一句「切片在 1280／YOLO26s 上是否仍有效、速度代價多少」。

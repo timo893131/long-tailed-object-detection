@@ -24,9 +24,11 @@ ABLATIONS = [
     ("A3", "abl_a3_yolo11n_copypaste", "＋ 稀有類別 copy-paste"),
     ("A4", "abl_a4_yolo11n_1280", "輸入 960 → 1280"),
     ("A5", "abl_a5_yolo11n_sliced", "＋ 切片推論（A0 權重，不重訓）"),
+    ("A6", "abl_a6_yolo11n_1280_sliced", "A4 ＋ A5：1280 權重＋切片推論"),
 ]
 CONFIRM = [
     ("YOLO26s", "confirm_yolo26s_baseline", "Baseline：YOLO26s @1280"),
+    ("YOLO26s", "confirm_yolo26s_sliced", "＋ 切片推論（同權重，不重訓）"),
 ]
 RTDETR = [
     ("RT-DETR-l", "abl_rtdetr_l_baseline", "Baseline：RT-DETR-l @960"),
@@ -133,7 +135,7 @@ def render_tables(results: Path) -> dict[str, str]:
     summaries = load_summaries(results)
     return {
         "ablation": model_table(ABLATIONS, summaries, baseline="abl_a0_yolo11n_baseline"),
-        "confirm": model_table(CONFIRM, summaries, baseline=None),
+        "confirm": model_table(CONFIRM, summaries, baseline="confirm_yolo26s_baseline"),
         "rtdetr": model_table(RTDETR, summaries, baseline="abl_rtdetr_l_baseline"),
         "benchmark": benchmark_table(results, "s3"),
     }

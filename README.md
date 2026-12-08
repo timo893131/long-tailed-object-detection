@@ -7,45 +7,47 @@
 
 ## 1. 一句話說明
 
-在類別嚴重失衡（VisDrone 訓練樣本中 car : awning-tricycle ≈ 56 : 1）、而且目標很小（行人只有十幾個像素）的無人機空拍影像上，
-**先用可信的評估設計和錯誤診斷找出 AP 掉在哪裡，再用單一因素消融驗證每個改善方法是否真的有效**。
+在類別嚴重失衡（VisDrone 訓練樣本中 car : awning-tricycle ≈ 56 : 1）、目標又很小（行人只有十幾個像素）的空拍影像上，
+用**可信的評估設計**（獨立測試集、3 seeds、配對 bootstrap 信賴區間）逐一檢驗常見的長尾方法，
+結果發現：**三種長尾方法都沒有可確認的效果，連最稀有的類別也一樣；提高解析度則讓每個類別都進步，包括最稀有的類別。**
 
-> **TL;DR (English)** — A detection research framework for long-tailed, small-object drone imagery.
-> Instead of tuning until a number goes up, it (1) separates model selection from reporting with a
-> leak-checked held-out test set, 3 seeds and paired image-level bootstrap CIs, (2) diagnoses errors
-> with size-stratified AP and a TIDE-style breakdown, and (3) tests one change at a time — class-balanced
-> loss, Repeat Factor Sampling, copy-paste, resolution, sliced inference, and a class-weighted loss written
-> for RT-DETR — with iteration-matched training so "trained longer" is never the explanation.
-> The COCO-style evaluator is written from scratch and cross-checked against Ultralytics.
-> Experiments run on VisDrone2019-DET (10 classes) as private Kaggle T4 kernels. Results of the new design
-> are filled in from result files only; anything not yet run says 「未測」.
+> **TL;DR (English)** — On VisDrone (10 classes, 56:1 imbalance, tiny objects), three standard long-tail fixes —
+> class-balanced loss, Repeat Factor Sampling and rare-class copy-paste — give no change whose 95% paired-bootstrap
+> CI excludes zero, not even on the rarest class. Raising the input from 960 to 1280 px improves every class
+> (+4.2 pp mAP50-95 [+3.8, +4.6]), and sliced inference on the unchanged weights adds +2.6 pp [+2.4, +3.0].
+> Everything is measured on a leak-checked held-out test set with 3 seeds; the COCO-style evaluator is written
+> from scratch. Numbers come only from result files; anything not yet run says 「未測」.
 
-## 2. 結果亮點
+## 2. 主要發現
 
-> **資料集已更換**：專案原本使用的課程資料集（4 類、855 張）已無法取得，新的實驗全部改在公開的
-> **VisDrone2019-DET**（10 類）上進行（見「資料集」）。下面這張表是**舊資料集的歷史紀錄**，
-> 和 §5 的新結果**不能直接比較**；保留它是因為它說明了為什麼要重做評估設計。
+![各方法相對 baseline 的配對 bootstrap 改善量，類別依訓練實例數由多到少排列](docs/figures/ablation_deltas.png)
 
-**歷史紀錄（舊資料集、舊評估設計）**：3 種架構家族、6 組完整訓練，855 train / 95 val、100 epochs、預訓練權重。
+*每個點是一個方法在一個類別上相對 A0 的 AP50-95 變化（pp），直線是 95% 信賴區間，實心表示區間不含 0。
+類別由左到右是訓練實例由多到少。圖由 `python -m src.analysis.ablation_figure` 從
+`results/s2/reports/s2/summary.json` 畫出，不手動調整。*
 
-| 架構 | 解析度 | 長尾（class-balanced loss） | mAP50 | mAP50-95 | car | hov | person | motorcycle |
-|---|---|---|---|---|---|---|---|---|
-| YOLO11n | 960 | 否 | 66.5% | 23.9% | 36.9 | 31.7 | 7.7 | 19.3 |
-| YOLO11n | 960 | 是 | 67.3% | 24.5% | 37.1 | 33.7 | 7.0 | 20.2 |
-| YOLO26s | 1280 | 否 | 74.8% | 27.0% | 38.6 | 34.1 | 12.4 | 22.8 |
-| YOLO26s | 1280 | 是 | 75.2% | 27.7% | 38.3 | 36.1 | 12.4 | 24.0 |
-| YOLO26m | 1280 | 是 | 75.3% | 27.7% | 38.7 | 35.2 | 12.5 | 24.5 |
-| **RT-DETR-l** | 960 | 否 | **77.6%** | **28.0%** | 37.8 | 36.8 | 13.2 | 24.4 |
+**1. 長尾方法：沒有可確認的效果。** class-balanced loss、Repeat Factor Sampling、稀有類別 copy-paste 的整體差異分別是
++0.1 [-0.2, +0.3]、+0.2 [-0.1, +0.4]、+0.2 [-0.1, +0.5] pp，信賴區間都含 0（3 seeds、548 張測試圖）。
+它們本該幫助的最稀有類別 awning-tricycle 也沒有改善，class-balanced loss 甚至讓它下降 -0.95 [-1.99, -0.03] pp。
 
-來源：[`reports/experiment_log.md`](reports/experiment_log.md) §1（各類別欄位為 mAP50-95，%）。
+**2. 解析度：每個類別都進步。** 輸入從 960 提高到 1280，整體 +4.2 [+3.8, +4.6] pp，10 個類別的信賴區間全部大於 0，
+包括 awning-tricycle +1.84 [+0.54, +3.13]——提高解析度對最稀有類別的幫助，比三種專門處理長尾的方法都大。
+不重新訓練、只在推論時切片，也有 +2.6 [+2.4, +3.0] pp。
+（來源：`results/s2/reports/s2/summary.json` 的配對比較。）
 
-**這張表為什麼不夠**——也是這個專案接下來要回答的問題：
+**3. 我的預測錯了，這也是結果的一部分。** S1 診斷顯示 awning-tricycle 和 tricycle 在「中型」物件上 AP 也只有
+6.8 / 12.0（同尺寸的 car 是 66.1），我據此判斷它們是「樣本太少」，建議跑 copy-paste（理由事先寫在
+[`docs/plan.md`](docs/plan.md)）。A3 每個 seed 為每個稀有類別各貼了約 800 個物件，awning-tricycle 的訓練實例約為原本的 3 倍，
+結果 awning-tricycle 的變化是 -0.04 [-0.81, +0.66] pp。所以至少在這個設定下，同尺寸 AP 偏低的原因不是實例數。
+可能的解釋（**未驗證**）：測試集的 awning-tricycle 有一半以上是小物件（305 / 532），又和 tricycle、car 外觀相近
+（seed 0 有 97 次被判成 car、46 次被判成 tricycle，見 §6），只增加樣本補不了解析度不夠造成的細節損失。
+要驗證這點，下一個實驗是在 1280 解析度上再跑一次 copy-paste。
 
-- 每組只跑 **1 個 seed**，class-balanced loss 的整體進步（+0.6～0.7pp）落在隨機變異範圍內。
-- 95 張 val **同時用來挑 `best.pt` 和報告分數**，數字偏樂觀。
-- **person 的 AP 只有 7–13%**，但 hov 的樣本比 person 更少、AP 卻高得多——問題可能是「小」，不是「少」。
+**為什麼這對 AOI 有意義**：瑕疵檢測同樣是「稀有＋微小」。這個專案的經驗是：**先用分層 AP 和錯誤拆解看清楚分數掉在哪裡，
+再一次只改一個因素、用配對信賴區間判斷改善是否真實**；直覺上對症的方法（處理長尾）在數據上可能完全無效。
 
-新的評估設計（§4）把這三點都處理掉；新設計在 VisDrone 上的結果在 §5，還沒跑完的寫「未測」。
+> **資料集已更換**：專案原本使用的課程資料集（4 類、855 張）已無法取得，現在的實驗全部在公開的
+> **VisDrone2019-DET** 上進行。舊資料集的結果放在 §12「歷史紀錄」，和上面的結果不能直接比較。
 
 ## 3. 問題：長尾＋小物件，和 AOI 稀有瑕疵是同一類問題
 
@@ -139,12 +141,21 @@ T4 延遲：未測（還沒有 `reports/s3/benchmark.json`）。
 
 ## 6. 錯誤分析
 
-S1 會產生兩張圖（只有統計圖，不含資料集影像）：依物件大小分層的 AP，以及「修好每一類錯誤後 AP50 增加多少」。
-目前：**未測**（等 Kaggle 結果；產生後放在 `results/s1/reports/s1/figures/`，並在這裡顯示）。
+A0（YOLO11n @960，3 seeds）在測試集上的診斷，來源 `results/s1/reports/s1/diagnostics.md`：
 
-判讀方式事先寫好（`src/experiments/diagnose.py`）：AP 低的類別，若在同一個大小區間內和其他類別接近，
-就是「小物件」問題（→ A4、A5）；若仍明顯落後，就不只是大小，再看類別混淆與樣本數（→ A1–A3）。
-VisDrone 兩種候選都有：很小的 pedestrian / people，以及很少的 tricycle / awning-tricycle / bus。
+| 依物件大小分層的 AP50-95 | 修好每一類錯誤後 AP50 增加多少（TIDE 風格） |
+|---|---|
+| ![size AP](results/s1/reports/s1/figures/abl_a0_yolo11n_baseline_size_ap.png) | ![error breakdown](results/s1/reports/s1/figures/abl_a0_yolo11n_baseline_error_breakdown.png) |
+
+- **最大的錯誤是類別混淆**：全部修好 AP50 會增加 24.8 ± 0.8 pp，遠大於定位（5.4）、漏檢（5.2）和背景誤檢（2.4）。
+  最常見的混淆都在外觀相近的類別之間：van→car、car→van、people↔pedestrian、bicycle↔motor。
+  長尾方法調整的是類別的出現頻率或權重，不直接處理這些「長得像」的混淆，這和 §2 的結果一致。
+- **小物件普遍很差**：pedestrian 的 small AP 是 13.4，medium 是 39.1；van 的 small 只有 3.8，medium 是 31.3。
+- **稀有類別在同尺寸下也偏低**：awning-tricycle / tricycle 的 medium AP 是 6.8 / 12.0，car 是 66.1。
+  這是我判斷「樣本太少」並建議跑 copy-paste 的依據；A3 的結果否定了這個判斷（§2 第 3 點）。
+
+判讀方式在看結果之前就寫好（`src/experiments/diagnose.py`）：AP 低的類別若在同一大小區間內和其他類別接近，
+就是「小物件」問題（→ A4、A5）；若仍明顯落後，再看類別混淆與樣本數（→ A1–A3）。
 
 ## 7. 預測結果視覺化
 
@@ -242,6 +253,30 @@ python -m src.analysis.readme_tables --results results   # 把解壓後的結果
 - **copy-paste 不處理光線與場景合理性**：貼上的物件可能出現在屋頂上，也可能帶到旁邊沒標註的物件碎片。
 - **測速只量 PyTorch 推論**：TensorRT／ONNX 等部署最佳化不在範圍內（邊緣部署的比較在另一個專案）。
 - **60 epochs 的依據來自舊資料集**：舊實驗中 YOLO26m 在 epoch 39 就過擬合；VisDrone 的訓練抽樣規模相近（1000 vs 760 張），但這仍是推論，不是在 VisDrone 上量到的。
+
+## 12. 歷史紀錄（舊資料集、舊評估設計）
+
+**歷史紀錄（舊資料集、舊評估設計）**：3 種架構家族、6 組完整訓練，855 train / 95 val、100 epochs、預訓練權重。
+
+| 架構 | 解析度 | 長尾（class-balanced loss） | mAP50 | mAP50-95 | car | hov | person | motorcycle |
+|---|---|---|---|---|---|---|---|---|
+| YOLO11n | 960 | 否 | 66.5% | 23.9% | 36.9 | 31.7 | 7.7 | 19.3 |
+| YOLO11n | 960 | 是 | 67.3% | 24.5% | 37.1 | 33.7 | 7.0 | 20.2 |
+| YOLO26s | 1280 | 否 | 74.8% | 27.0% | 38.6 | 34.1 | 12.4 | 22.8 |
+| YOLO26s | 1280 | 是 | 75.2% | 27.7% | 38.3 | 36.1 | 12.4 | 24.0 |
+| YOLO26m | 1280 | 是 | 75.3% | 27.7% | 38.7 | 35.2 | 12.5 | 24.5 |
+| **RT-DETR-l** | 960 | 否 | **77.6%** | **28.0%** | 37.8 | 36.8 | 13.2 | 24.4 |
+
+來源：[`reports/experiment_log.md`](reports/experiment_log.md) §1（各類別欄位為 mAP50-95，%）。
+
+**這張表為什麼不夠**——也是這個專案接下來要回答的問題：
+
+- 每組只跑 **1 個 seed**，class-balanced loss 的整體進步（+0.6～0.7pp）落在隨機變異範圍內。
+- 95 張 val **同時用來挑 `best.pt` 和報告分數**，數字偏樂觀。
+- **person 的 AP 只有 7–13%**，但 hov 的樣本比 person 更少、AP 卻高得多——問題可能是「小」，不是「少」。
+
+這張表就是重做評估設計的原因：1 個 seed 看不出 class-balanced loss 的 +0.6～0.7pp 是不是雜訊；
+同一批 val 同時用來挑 checkpoint 和報告分數；person 的 AP 很低，但無法判斷是「小」還是「少」。
 
 ## 資料集
 

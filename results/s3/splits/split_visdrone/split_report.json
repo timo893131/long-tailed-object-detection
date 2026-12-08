@@ -1,0 +1,152 @@
+{
+  "settings": {
+    "dataset": "visdrone.yaml",
+    "train_pool": "images/train",
+    "test_from": "images/val",
+    "val_size": 200,
+    "train_subset": 1000,
+    "seed": 0,
+    "near_duplicate_hamming": 6,
+    "max_leak_drop_fraction": 0.2
+  },
+  "dataset_root": "/tmp/ltod_data/VisDrone",
+  "names": {
+    "0": "pedestrian",
+    "1": "people",
+    "2": "bicycle",
+    "3": "car",
+    "4": "van",
+    "5": "truck",
+    "6": "tricycle",
+    "7": "awning-tricycle",
+    "8": "bus",
+    "9": "motor"
+  },
+  "sizes": {
+    "train": 1000,
+    "val": 200,
+    "test": 548
+  },
+  "leakage": {
+    "near_duplicate_hamming": 6,
+    "train_images_near_a_test_image": 54,
+    "fraction": 0.008344923504867872,
+    "dropped_from_train": 54,
+    "unresolved": false,
+    "min_hamming_to_test_histogram": {
+      "0": 0,
+      "1": 1,
+      "2": 1,
+      "3": 1,
+      "4": 11,
+      "5": 14,
+      "6": 26,
+      "7": 52,
+      "8": 76,
+      "9": 124,
+      "10": 195,
+      "11": 273,
+      "12": 330,
+      "13": 474,
+      "14": 632,
+      "15": 675,
+      "16": 762
+    }
+  },
+  "train_pool_after_val": 6217,
+  "train_subset": 1000,
+  "train_pool_near_duplicate_groups": {
+    "num_groups": 6298,
+    "largest_group": 37
+  },
+  "image_sizes": {
+    "train": {
+      "1400x1050": 375,
+      "1400x788": 207,
+      "1360x765": 132,
+      "2000x1500": 128,
+      "1916x1078": 66,
+      "1920x1080": 52,
+      "960x540": 37,
+      "1398x1048": 3
+    },
+    "val": {
+      "1400x1050": 79,
+      "1400x788": 37,
+      "1916x1078": 24,
+      "2000x1500": 24,
+      "1360x765": 20,
+      "1920x1080": 9,
+      "960x540": 7
+    },
+    "test": {
+      "1360x765": 408,
+      "960x540": 121,
+      "1920x1080": 19
+    }
+  },
+  "train_class_image_frequency": {
+    "pedestrian": 0.841,
+    "people": 0.617,
+    "bicycle": 0.424,
+    "car": 0.947,
+    "van": 0.77,
+    "truck": 0.596,
+    "tricycle": 0.254,
+    "awning-tricycle": 0.181,
+    "bus": 0.312,
+    "motor": 0.657
+  },
+  "class_counts": {
+    "pedestrian": {
+      "train": 11500,
+      "val": 2520,
+      "test": 8844
+    },
+    "people": {
+      "train": 4060,
+      "val": 884,
+      "test": 5125
+    },
+    "bicycle": {
+      "train": 1567,
+      "val": 330,
+      "test": 1287
+    },
+    "car": {
+      "train": 23155,
+      "val": 4567,
+      "test": 14064
+    },
+    "van": {
+      "train": 3982,
+      "val": 717,
+      "test": 1975
+    },
+    "truck": {
+      "train": 2019,
+      "val": 395,
+      "test": 750
+    },
+    "tricycle": {
+      "train": 621,
+      "val": 171,
+      "test": 1045
+    },
+    "awning-tricycle": {
+      "train": 414,
+      "val": 116,
+      "test": 532
+    },
+    "bus": {
+      "train": 956,
+      "val": 208,
+      "test": 251
+    },
+    "motor": {
+      "train": 4450,
+      "val": 944,
+      "test": 4886
+    }
+  }
+}

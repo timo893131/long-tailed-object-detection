@@ -40,7 +40,7 @@
 
 **3. 我的預測錯了，這也是結果的一部分。** S1 診斷顯示 awning-tricycle 和 tricycle 在「中型」物件上 AP 也只有
 6.8 / 12.0（同尺寸的 car 是 66.1），我據此判斷它們是「樣本太少」，建議跑 copy-paste（理由事先寫在
-[`docs/plan.md`](docs/plan.md)）。A3 每個 seed 為每個稀有類別各貼了約 800 個物件，awning-tricycle 的訓練實例約為原本的 3 倍，
+[`docs/plan.md`](docs/plan.md)）。A3 每個 seed 為每個稀有類別各貼了 795–866 個物件，awning-tricycle 的訓練實例約為原本的 3 倍（`results/s2/derived/abl_a3_yolo11n_copypaste_seed*/train_data_report.json`），
 結果 awning-tricycle 的變化是 -0.04 [-0.81, +0.66] pp。所以至少在這個設定下，同尺寸 AP 偏低的原因不是實例數。
 可能的解釋（**未驗證**）：測試集的 awning-tricycle 有一半以上是小物件（305 / 532），又和 tricycle、car 外觀相近
 （seed 0 有 97 次被判成 car、46 次被判成 tricycle，見 §6），只增加樣本補不了解析度不夠造成的細節損失。
@@ -107,6 +107,7 @@
 | A3 | 稀有類別 copy-paste | 長尾 | `src/data/copy_paste.py`（離線、以框為單位、只用訓練集物件） |
 | A4 | 輸入 960 → 1280 | 小物件 | config |
 | A5 | 切片推論 | 小物件 | `src/inference/sliced.py`（自己實作，不新增 SAHI 依賴） |
+| A6 | A4＋A5 組合（依 S2 結果決定，只用信賴區間不含 0 的因素） | 小物件 | S3 計畫的推論變體，不重訓 |
 | — | RT-DETR 的 class-weighted loss | 長尾 | `src/losses/rtdetr_class_weighted.py`（原生 loss 完全不讀類別權重） |
 
 ## 5. 消融結果（新評估設計）
@@ -192,6 +193,8 @@ A0（YOLO11n @960，3 seeds）在測試集上的診斷，來源 `results/s1/repo
 - **小物件普遍很差**：pedestrian 的 small AP 是 13.4，medium 是 39.1；van 的 small 只有 3.8，medium 是 31.3。
 - **稀有類別在同尺寸下也偏低**：awning-tricycle / tricycle 的 medium AP 是 6.8 / 12.0，car 是 66.1。
   這是我判斷「樣本太少」並建議跑 copy-paste 的依據；A3 的結果否定了這個判斷（§2 第 3 點）。
+- **換成較大的模型，錯誤結構幾乎不變**：YOLO26s @1280 的類別混淆仍是最大項，修好 AP50 會增加 23.8 ± 0.7 pp，
+  主要混淆對也一樣（來源 `results/s3/reports/s3/diagnostics.md`）。模型變強、解析度變高之後，剩下的瓶頸仍是「長得像」。
 
 判讀方式在看結果之前就寫好（`src/experiments/diagnose.py`）：AP 低的類別若在同一大小區間內和其他類別接近，
 就是「小物件」問題（→ A4、A5）；若仍明顯落後，再看類別混淆與樣本數（→ A1–A3）。
@@ -225,7 +228,7 @@ flowchart LR
     R[src/experiments/run_plan.py<br/>split → train → evaluate → summarize → diagnose → benchmark → package]
     data --> train --> infer --> evaluation
     R -.drives.-> data & train & infer & evaluation
-    evaluation --> Z[s*_results.zip<br/>只有數字與統計圖] --> RT[readme_tables.py<br/>README 表格]
+    evaluation --> Z[s*_results.zip<br/>只有數字與統計圖] --> RT[readme_tables.py / ablation_figure.py<br/>README 表格與主圖]
 ```
 
 每一層都是純函式＋薄 CLI，模型、資料、長尾策略都由 `configs/*.yaml` 切換。後面的層可以 import 前面的層，反之不行。
@@ -250,7 +253,7 @@ python -m pytest -q          # 全部通過；GitHub Actions 在每個 PR 用 CP
 |---|---|---|---|
 | S1 | `ltod-s1-p*` | 切分＋洩漏檢查、計時測試、A0 × 3 seeds、診斷 | `s1_results.zip` |
 | S2 | `ltod-s2-p*` | A1–A5 消融 | `s2_results.zip` |
-| S3 | `ltod-s3-p*` | YOLO26s 確認、T4 測速 | `s3_results.zip` |
+| S3 | `ltod-s3-p*` | A6 組合、YOLO26s 確認、T4 測速 | `s3_results.zip` |
 
 ```bash
 python scripts/kaggle_push.py --user <kaggle 帳號> --stage s1   # 需要 Kaggle CLI 與 API token
@@ -271,19 +274,22 @@ python -m src.analysis.readme_tables --results results   # 把解壓後的結果
 |---|---|---|
 | 官方 val → 獨立 test，另切 val | 選模型和報告分數分開，報告的數字才沒有偏誤 | 少了 200 張可訓練的圖 |
 | 訓練只用 1000 張的固定抽樣 | 免費 T4 額度（每週 30 小時）要放下 3 seeds × 多組消融 | 絕對分數會低於用完整 6,471 張的公開結果，不能直接比；消融之間的比較不受影響 |
-| 改用 VisDrone | 原資料集已無法取得；VisDrone 同樣是空拍、小物件、長尾，而且可以公開下載 | 舊結果不能和新結果比較（§2 標成歷史紀錄） |
+| 改用 VisDrone | 原資料集已無法取得；VisDrone 同樣是空拍、小物件、長尾，而且可以公開下載 | 舊結果不能和新結果比較（放在 §12 歷史紀錄） |
 | 3 seeds＋配對 bootstrap | 單次 +0.7pp 無法和雜訊區分；以圖片為單位重抽，因為同一張圖內的物件彼此相關 | GPU 時間 × 3 |
 | YOLO11n 當消融代理模型 | 最便宜，結論再用 YOLO26s 確認 | 小模型的結論不一定能推到大模型（所以有確認實驗） |
 | RFS／copy-paste 固定梯度步數 | 不然「訓練比較久」本身就可能是進步的原因；Ultralytics 以 epoch 計的 `close_mosaic` 和 warm-up 也同比例縮短 | epoch 少的 run，LR 排程階梯和挑 checkpoint 的次數也較少（寫在限制裡） |
-| 切片推論自己寫 | 約 120 行，不新增依賴；可以完整說明合併規則 | 沒有 SAHI 的框合併（NMM），A5 若沒效，結論只限於這個簡單版本 |
+| 切片推論自己寫 | 約 120 行，不新增依賴；可以完整說明合併規則 | 沒有 SAHI 的框合併（NMM），也沒有和 SAHI 比較；A5 的 +2.6 pp 只代表這個簡單版本 |
 | 長尾權重走官方擴充點 | `compute_class_weights` 是 Ultralytics 設計好的 hook，不 monkeypatch 內部函式 | 必須注意 `cls_pw=0` 會讓整段邏輯被跳過（已自動處理） |
 | 不支援的設定直接報錯 | 例如 RT-DETR 原本不吃類別權重，與其「看起來有開、其實沒效」，不如拋錯 | — |
 | 測速每種精度重新載入模型、記錄實際精度 | 部分 Ultralytics 版本會沿用第一次的 FP16 設定，CPU 也會靜默降成 FP32 | 多花幾秒載入模型 |
-| 結果表由程式產生 | 數字只能來自結果檔並標出處；沒跑的寫「未測」 | README 要等 GPU 結果回來才會有新數字 |
+| 結果表由程式產生 | 數字只能來自結果檔並標出處；沒跑的寫「未測」 | 不能在 README 裡先寫預期結果 |
 
 ## 11. 限制
 
-- **新評估設計的結果還在跑**：§5、§6 目前是「未測」。§2 的舊結果來自另一個資料集，是單一 seed、選模型和評分用同一份 val 得到的。
+- **長尾方法的負面結論有範圍**：是在 1000 張訓練圖、YOLO11n、60 epochs 下量到的。完整的 6,471 張、更大的模型或更長的訓練，
+  結果可能不同（未測）。「沒有可確認的效果」也是指在 548 張測試圖下偵測不到差異，不是證明效果為 0。
+- **copy-paste 的縮放假設**：依畫面寬度比例縮放，假設各相機的視角和高度相近，資料集並不保證。
+- **YOLO26s 只有 2 seeds**，而且和 YOLO11n 的 seed 數不同，所以 YOLO26s 和 A6 的比較只看平均 ± 標準差，沒有配對檢定。
 - **訓練只用 1000 張抽樣**：分數會低於使用完整 VisDrone 訓練集的公開結果，不能拿來和它們比較。
 - **評估沒有排除 VisDrone 的 ignored regions**：官方評估會忽略這些區域裡的偵測，這裡把它們算成誤檢，所以分數和官方工具不同（差距沒有量測過）；所有設定都一樣，比較仍然公平。
 - **測試集 548 張，但稀有類別仍少**：bus 只有 251 個、awning-tricycle 532 個實例，這些類別的信賴區間會比較寬。

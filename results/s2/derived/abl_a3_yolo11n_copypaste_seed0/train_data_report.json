@@ -1,0 +1,46 @@
+{
+  "original_images": 1000,
+  "steps": [
+    {
+      "strategy": "copy_paste",
+      "seed": 0,
+      "directory": "/tmp/ltod_scratch/abl_a3_yolo11n_copypaste/copy_paste_1024add552",
+      "classes": [
+        6,
+        7,
+        8
+      ],
+      "pool_instances_per_class": {
+        "6": 620,
+        "7": 412,
+        "8": 955
+      },
+      "objects_pasted_per_class": {
+        "6": 795,
+        "7": 839,
+        "8": 802
+      },
+      "variants": 1000,
+      "generated_this_call": 1000,
+      "settings": {
+        "classes": [
+          6,
+          7,
+          8
+        ],
+        "variants_per_image": 1,
+        "objects_per_image": [
+          1,
+          4
+        ],
+        "feather_px": 2,
+        "margin_px": 2,
+        "scale_by_width": true,
+        "output_format": "jpg",
+        "jpeg_quality": 75
+      }
+    }
+  ],
+  "train_images": 2000,
+  "match_iterations": true
+}

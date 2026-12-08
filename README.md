@@ -10,11 +10,14 @@
 在類別嚴重失衡（VisDrone 訓練樣本中 car : awning-tricycle ≈ 56 : 1）、目標又很小（行人只有十幾個像素）的空拍影像上，
 用**可信的評估設計**（獨立測試集、3 seeds、配對 bootstrap 信賴區間）逐一檢驗常見的長尾方法，
 結果發現：**三種長尾方法都沒有可確認的效果，連最稀有的類別也一樣；提高解析度則讓每個類別都進步，包括最稀有的類別。**
+把有效的兩個因素疊起來（1280＋切片推論），mAP50-95 從 16.3 提高到 23.4；換成較大的 YOLO26s 更到 27.6，並量了 T4 上的速度代價。
 
 > **TL;DR (English)** — On VisDrone (10 classes, 56:1 imbalance, tiny objects), three standard long-tail fixes —
 > class-balanced loss, Repeat Factor Sampling and rare-class copy-paste — give no change whose 95% paired-bootstrap
 > CI excludes zero, not even on the rarest class. Raising the input from 960 to 1280 px improves every class
 > (+4.2 pp mAP50-95 [+3.8, +4.6]), and sliced inference on the unchanged weights adds +2.6 pp [+2.4, +3.0].
+> The two stack (+7.1 pp [+6.6, +7.6]) and hold on YOLO26s (25.0 -> 27.6 mAP50-95), at a measured T4 cost:
+> slicing makes each frame 3.4-3.8x slower, and YOLO26s on the full frame beats YOLO11n + slicing on both accuracy and latency.
 > Everything is measured on a leak-checked held-out test set with 3 seeds; the COCO-style evaluator is written
 > from scratch. Numbers come only from result files; anything not yet run says 「未測」.
 
@@ -24,7 +27,7 @@
 
 *每個點是一個方法在一個類別上相對 A0 的 AP50-95 變化（pp），直線是 95% 信賴區間，實心表示區間不含 0。
 類別由左到右是訓練實例由多到少。圖由 `python -m src.analysis.ablation_figure` 從
-`results/s2/reports/s2/summary.json` 畫出，不手動調整。*
+`results/s2/reports/s2/summary.json`、`results/s3/reports/s3/summary.json` 畫出，不手動調整。*
 
 **1. 長尾方法：沒有可確認的效果。** class-balanced loss、Repeat Factor Sampling、稀有類別 copy-paste 的整體差異分別是
 +0.1 [-0.2, +0.3]、+0.2 [-0.1, +0.4]、+0.2 [-0.1, +0.5] pp，信賴區間都含 0（3 seeds、548 張測試圖）。
@@ -42,6 +45,23 @@
 可能的解釋（**未驗證**）：測試集的 awning-tricycle 有一半以上是小物件（305 / 532），又和 tricycle、car 外觀相近
 （seed 0 有 97 次被判成 car、46 次被判成 tricycle，見 §6），只增加樣本補不了解析度不夠造成的細節損失。
 要驗證這點，下一個實驗是在 1280 解析度上再跑一次 copy-paste。
+
+**4. 有效的因素可以疊加，在較大的模型上也成立，但要付速度代價。**（來源：`results/s3/reports/s3/summary.json`、
+`results/s3/reports/s3/benchmark.md`；T4、batch 1、548 張測試圖、端到端 `predict()`、FP16）
+
+| 設定 | mAP50-95 | 平均延遲 | FPS |
+|---|---|---|---|
+| A0 YOLO11n @960 | 16.3 ± 0.1 | 12.9 ms | 77.4 |
+| A4 YOLO11n @1280 | 20.5 ± 0.5 | 14.5 ms | 68.9 |
+| A6 YOLO11n @1280＋切片 | 23.4 ± 0.5 | 53.4 ms | 18.7 |
+| YOLO26s @1280 | 25.0 ± 0.1（2 seeds） | 15.9 ms | 63.1 |
+| YOLO26s @1280＋切片 | 27.6 ± 0.1（2 seeds） | 60.9 ms | 16.4 |
+
+- 1280 之上再切片仍有 +2.9 [+2.6, +3.3] pp（A6 vs A4）；在 YOLO26s 上切片也有 +2.6 [+2.3, +2.9] pp。
+- 但切片讓每張圖慢約 3.4–3.8 倍（A0→A5、A4→A6、YOLO26s→＋切片）。**YOLO26s 全圖推論比 YOLO11n＋切片更準（25.0 vs 23.4），而且快 3 倍以上（15.9 vs 53.4 ms）**：
+  在這個預算下，換大一點的模型比用切片硬撐小模型划算。要求最高精度、可接受約 16 FPS 時，才值得在 YOLO26s 上加切片。
+- 最稀有的 awning-tricycle 在最好的設定下也只有 8.2 ± 2.4，仍是最難的類別；兩個模型的比較是平均 ± 標準差，seed 數不同，沒有做配對檢定。
+- 小插曲：YOLO11n 在 FP16 反而比 FP32 慢（12.9 vs 11.2 ms），小模型的計算量太小，半精度省不到時間；較大的 YOLO26s 則快了一倍以上。
 
 **為什麼這對 AOI 有意義**：瑕疵檢測同樣是「稀有＋微小」。這個專案的經驗是：**先用分層 AP 和錯誤拆解看清楚分數掉在哪裡，
 再一次只改一個因素、用配對信賴區間判斷改善是否真實**；直覺上對症的方法（處理長尾）在數據上可能完全無效。
@@ -103,22 +123,22 @@ VisDrone2019-DET、YOLO11n @960 為代理模型（最便宜），每個設定 3 
 | A3 | ＋ 稀有類別 copy-paste | 3 | 16.5 ± 0.1 | 16.9 ± 0.2 | 8.3 ± 0.4 | 3.1 ± 0.0 | 50.7 ± 0.2 | 19.2 ± 0.4 | 15.2 ± 0.7 | 8.0 ± 0.3 | 4.1 ± 0.7 | 24.7 ± 1.0 | 14.5 ± 0.2 | +0.2 [-0.1, +0.5] |
 | A4 | 輸入 960 → 1280 | 3 | 20.5 ± 0.5 | 22.4 ± 0.3 | 12.5 ± 0.1 | 6.4 ± 0.4 | 55.2 ± 0.2 | 23.4 ± 0.6 | 18.4 ± 1.8 | 10.6 ± 0.1 | 6.0 ± 0.3 | 30.6 ± 1.7 | 19.1 ± 0.4 | +4.2 [+3.8, +4.6] |
 | A5 | ＋ 切片推論（A0 權重，不重訓） | 3 | 18.9 ± 0.1 | 20.7 ± 0.6 | 10.5 ± 0.4 | 5.0 ± 0.5 | 54.2 ± 0.3 | 23.7 ± 0.8 | 16.1 ± 0.3 | 8.5 ± 0.6 | 4.8 ± 0.9 | 29.2 ± 1.1 | 16.5 ± 0.4 | +2.6 [+2.4, +3.0] |
-| A6 | A4 ＋ A5：1280 權重＋切片推論 | — | 未測 | 未測 | 未測 | 未測 | 未測 | 未測 | 未測 | 未測 | 未測 | 未測 | 未測 | 未測 |
+| A6 | A4 ＋ A5：1280 權重＋切片推論 | 3 | 23.4 ± 0.5 | 26.7 ± 0.2 | 14.8 ± 0.3 | 8.4 ± 0.7 | 58.3 ± 0.2 | 28.1 ± 0.7 | 20.6 ± 1.4 | 11.6 ± 0.4 | 6.9 ± 0.5 | 37.1 ± 1.5 | 21.3 ± 0.5 | +7.1 [+6.6, +7.6] |
 
 AP50-95（%），獨立測試集，seed 平均 ± 樣本標準差；Δ 為配對 bootstrap（測試圖重抽 1000 次）的整體 mAP 差異，信賴區間不含 0 才算有效。
-來源：`results/s1/reports/s1/summary.json`、`results/s2/reports/s2/summary.json`
+來源：`results/s1/reports/s1/summary.json`、`results/s2/reports/s2/summary.json`、`results/s3/reports/s3/summary.json`
 <!-- table:ablation:end -->
 
 **大模型確認**（YOLO26s @1280，免費 GPU 額度下 2 seeds）：
 
 <!-- table:confirm:start -->
-| 編號 | 改變的因素 | seeds | mAP50-95 | 各類別 | Δ vs 基準 [95% CI] |
-|---|---|---|---|---|---|
-| YOLO26s | Baseline：YOLO26s @1280 | — | 未測 | 未測 | 未測 |
-| YOLO26s | ＋ 切片推論（同權重，不重訓） | — | 未測 | 未測 | 未測 |
+| 編號 | 改變的因素 | seeds | mAP50-95 | pedestrian | people | bicycle | car | van | truck | tricycle | awning-tricycle | bus | motor | Δ vs 基準 [95% CI] |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| YOLO26s | Baseline：YOLO26s @1280 | 2 | 25.0 ± 0.1 | 29.4 ± 0.0 | 15.9 ± 0.5 | 10.3 ± 0.4 | 59.2 ± 0.4 | 28.3 ± 0.2 | 23.5 ± 0.4 | 15.9 ± 0.3 | 7.2 ± 2.2 | 37.8 ± 1.7 | 23.1 ± 0.6 | （基準） |
+| YOLO26s | ＋ 切片推論（同權重，不重訓） | 2 | 27.6 ± 0.1 | 33.0 ± 0.3 | 18.2 ± 0.0 | 12.4 ± 0.3 | 61.2 ± 0.3 | 32.7 ± 0.9 | 25.5 ± 0.7 | 17.1 ± 1.1 | 8.2 ± 2.4 | 42.4 ± 0.8 | 25.5 ± 0.6 | +2.6 [+2.3, +2.9] |
 
 AP50-95（%），獨立測試集，seed 平均 ± 樣本標準差；Δ 為配對 bootstrap（測試圖重抽 1000 次）的整體 mAP 差異，信賴區間不含 0 才算有效。
-來源：尚無結果檔。
+來源：`results/s3/reports/s3/summary.json`
 <!-- table:confirm:end -->
 
 **RT-DETR 的長尾 loss**（程式與 CPU 實跑已驗證；GPU 訓練超出免費額度，沒跑就是「未測」）：
@@ -136,7 +156,26 @@ AP50-95（%），獨立測試集，seed 平均 ± 樣本標準差；Δ 為配對
 **推論效率**（T4，含切片推論的速度代價；RT-DETR-l 在新設計下沒有訓練，用官方 COCO 權重量架構延遲，並在表中標明）：
 
 <!-- table:benchmark:start -->
-T4 延遲：未測（還沒有 `reports/s3/benchmark.json`）。
+硬體：Tesla T4；batch 1，影像預先解碼，計時 `predict()` 端到端（前處理＋推論＋NMS）。
+
+| 設定 | 精度（實際） | imgsz | 平均 ms | p90 ms | FPS | 權重 |
+|---|---|---|---|---|---|---|
+| abl_a0_yolo11n_baseline | fp16（fp16） | 960 | 12.9 | 13.7 | 77.4 | 本資料集訓練 |
+| abl_a0_yolo11n_baseline | fp32（fp32） | 960 | 11.2 | 11.8 | 89.5 | 本資料集訓練 |
+| abl_a4_yolo11n_1280 | fp16（fp16） | 1280 | 14.5 | 15.2 | 68.9 | 本資料集訓練 |
+| abl_a4_yolo11n_1280 | fp32（fp32） | 1280 | 15.6 | 16.0 | 64.3 | 本資料集訓練 |
+| abl_a5_yolo11n_sliced | fp16（fp16） | 960 | 44.4 | 49.5 | 22.5 | 本資料集訓練 |
+| abl_a5_yolo11n_sliced | fp32（fp32） | 960 | 40.3 | 45.6 | 24.8 | 本資料集訓練 |
+| abl_a6_yolo11n_1280_sliced | fp16（fp16） | 1280 | 53.4 | 59.2 | 18.7 | 本資料集訓練 |
+| abl_a6_yolo11n_1280_sliced | fp32（fp32） | 1280 | 62.4 | 70.0 | 16.0 | 本資料集訓練 |
+| confirm_yolo26s_baseline | fp16（fp16） | 1280 | 15.9 | 16.5 | 63.1 | 本資料集訓練 |
+| confirm_yolo26s_baseline | fp32（fp32） | 1280 | 34.6 | 35.6 | 28.9 | 本資料集訓練 |
+| confirm_yolo26s_sliced | fp16（fp16） | 1280 | 60.9 | 66.2 | 16.4 | 本資料集訓練 |
+| confirm_yolo26s_sliced | fp32（fp32） | 1280 | 126.7 | 134.9 | 7.9 | 本資料集訓練 |
+| rtdetr_l_architecture | fp16（fp16） | 960 | 57.2 | 58.4 | 17.5 | 官方 COCO 權重，只量延遲 |
+| rtdetr_l_architecture | fp32（fp32） | 960 | 131.1 | 132.9 | 7.6 | 官方 COCO 權重，只量延遲 |
+
+來源：`results/s3/reports/s3/benchmark.json`
 <!-- table:benchmark:end -->
 
 ## 6. 錯誤分析

@@ -1,0 +1,59 @@
+{
+  "per_class": {
+    "pedestrian": {
+      "ap50_95": 0.3279712300248378,
+      "ap50": 0.6504105977317487
+    },
+    "people": {
+      "ap50_95": 0.18163580758052014,
+      "ap50": 0.45016549482191315
+    },
+    "bicycle": {
+      "ap50_95": 0.1264671768061521,
+      "ap50": 0.27934493930858983
+    },
+    "car": {
+      "ap50_95": 0.6102973465623533,
+      "ap50": 0.8592165382313748
+    },
+    "van": {
+      "ap50_95": 0.33321837270501187,
+      "ap50": 0.4533137884533512
+    },
+    "truck": {
+      "ap50_95": 0.26025825724444684,
+      "ap50": 0.40008549061372106
+    },
+    "tricycle": {
+      "ap50_95": 0.16313787585702128,
+      "ap50": 0.28145252264409043
+    },
+    "awning-tricycle": {
+      "ap50_95": 0.0990823105532993,
+      "ap50": 0.15645213909042113
+    },
+    "bus": {
+      "ap50_95": 0.41764136902966,
+      "ap50": 0.5555268255752266
+    },
+    "motor": {
+      "ap50_95": 0.2500680531860936,
+      "ap50": 0.5551261359018249
+    }
+  },
+  "map50_95": 0.2769777799549396,
+  "map50": 0.46410944723722614,
+  "source": {
+    "predictions": "/kaggle/working/ltod_outputs/runs/confirm_yolo26s_baseline_seed0/test_predictions_confirm_yolo26s_sliced.csv",
+    "weights": "/kaggle/working/ltod_outputs/runs/confirm_yolo26s_baseline_seed0/weights/best.pt",
+    "imgsz": 1280,
+    "sliced": {
+      "tile": 960,
+      "overlap": 0.25,
+      "include_full": true,
+      "nms_iou": 0.6
+    },
+    "conf": 0.001,
+    "max_det": 500
+  }
+}

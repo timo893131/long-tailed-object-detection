@@ -1,0 +1,30 @@
+# A2 -- A0 + Repeat Factor Sampling (Gupta et al., LVIS, CVPR 2019).
+# Single change vs A0: images containing rare classes appear more often in the
+# training list. A1 changes the loss; A2 changes what the model sees -- the two
+# attack the long tail from different sides, which is why both are tested.
+#
+# threshold t: a class seen in fewer than t of the training images gets
+# r(c) = sqrt(t / f(c)) > 1. LVIS uses t = 0.001 for 1,203 classes; here 10
+# classes share crowded frames (car is in 95% of the 1000 training images,
+# awning-tricycle in 18%), so 0.001 would repeat nothing. t = 0.5 gives
+# r = 1.66 awning-tricycle, 1.40 tricycle, 1.27 bus, 1.09 bicycle, 1.00 for the
+# rest (train_class_image_frequency in split_report.json). The factors
+# actually used are written to runs/<run>/train_data_report.json.
+#
+# match_iterations: the expanded list makes an epoch longer, so the epoch count
+# is shortened to keep the number of gradient steps equal to A0's.
+name: abl_a2_yolo11n_rfs
+data: ../data/visdrone.yaml
+split: ../data/split_visdrone.yaml
+model: ../models/yolo11.yaml
+epochs: 60 # before matching; the run's real count is in train_data_report.json
+batch: 16
+long_tail:
+  enabled: false
+train_data:
+  repeat_factor:
+    threshold: 0.5
+  match_iterations: true
+train_overrides:
+  cache: ram
+  workers: 4 # Kaggle T4 sessions have 4 vCPUs

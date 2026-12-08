@@ -1,0 +1,36 @@
+# A3 -- A0 + offline copy-paste of rare-class objects (src/data/copy_paste.py).
+# Single change vs A0: every training frame gets one extra variant with 1-4
+# tricycle / awning-tricycle / bus box crops -- the three classes with the
+# fewest instances in the training sample (621 / 414 / 956 vs 23,155 car) --
+# (taken only from training frames) pasted
+# onto free ground, resized by target / source frame width (frames range from
+# 960 to 2000 px wide) and saved as JPEG at the originals' quality. The list becomes originals +
+# variants and the epoch count is halved (match_iterations) -- together with
+# the mosaic-free tail and warm-up -- so A3 takes the same number of gradient
+# steps as A0. Each training seed generates its own pasted set.
+#
+# Run, per the S1 diagnosis (results/s1/reports/s1/diagnostics.md): awning-tricycle
+# and tricycle score low even at medium size (AP50-95 6.8 / 12.0 vs car 66.1),
+# so they are short of examples, not only too small (docs/plan.md, "small or few").
+name: abl_a3_yolo11n_copypaste
+data: ../data/visdrone.yaml
+split: ../data/split_visdrone.yaml
+model: ../models/yolo11.yaml
+epochs: 60 # before matching; the run's real count is in train_data_report.json
+batch: 16
+long_tail:
+  enabled: false
+train_data:
+  copy_paste:
+    classes: [6, 7, 8] # tricycle, awning-tricycle, bus
+    variants_per_image: 1
+    objects_per_image: [1, 4]
+    feather_px: 2
+    margin_px: 2
+    scale_by_width: true # 1920-px-frame crops would be ~2x too large in a 960-px frame
+    output_format: jpg
+    jpeg_quality: 75 # VisDrone's own quantization tables equal libjpeg quality 75 (checked on the train set)
+  match_iterations: true
+train_overrides:
+  cache: ram
+  workers: 4 # Kaggle T4 sessions have 4 vCPUs

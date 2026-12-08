@@ -1,0 +1,17 @@
+{
+  "stage": "s1",
+  "part": 1,
+  "commit": "e7dde3e86114abada5c048ea4515db59567f3462",
+  "minutes": 90.3,
+  "ultralytics": "8.4.228",
+  "torch": "2.11.0+cu130",
+  "errors": {},
+  "training_finished": true,
+  "finished_at": 1796619842.3719003,
+  "runs_done": [
+    "abl_a0_yolo11n_baseline_seed0",
+    "abl_a0_yolo11n_baseline_seed1",
+    "abl_a0_yolo11n_baseline_seed2"
+  ],
+  "runs_unfinished": []
+}

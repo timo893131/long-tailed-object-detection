@@ -1,0 +1,17 @@
+# RT-DETR-l + class-balanced loss: the long-tail strategy RT-DETR did not have.
+# Single change vs abl_rtdetr_l_baseline.yaml: the varifocal/focal
+# classification term is weighted per class (ClassWeightedRTDETRModel).
+# Results "未測" unless configs/experiments/s3_rtdetr.yaml is run.
+name: abl_rtdetr_l_classbalanced
+data: ../data/visdrone.yaml
+split: ../data/split_visdrone.yaml
+model: ../models/rtdetr.yaml
+epochs: 60
+batch: 4
+long_tail:
+  enabled: true
+  strategy: class_balanced
+  beta: 0.999
+train_overrides:
+  cache: ram
+  workers: 4 # Kaggle T4 sessions have 4 vCPUs

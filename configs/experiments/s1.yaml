@@ -1,0 +1,40 @@
+# Stage 1: evaluation design + diagnosis. Consumed by src/experiments/run_plan.py.
+name: s1
+split: ../data/split_visdrone.yaml
+
+# Short timing runs on the T4 (Kaggle) for every model/resolution the project will
+# use, so the GPU-hour budget is projected from measurements, not guesses.
+pilot:
+  epochs: 3
+  configs:
+    - ../train/abl_a0_yolo11n_baseline.yaml
+    - ../train/abl_a4_yolo11n_1280.yaml
+    - ../train/confirm_yolo26s_baseline.yaml
+
+runs:
+  - config: ../train/abl_a0_yolo11n_baseline.yaml
+    seeds: [0, 1, 2]
+
+evaluation:
+  conf: 0.001 # low floor so the PR curve is not truncated (the old 0.25 default was)
+  max_det: 500 # VisDrone frames hold up to 317 objects (test set); 300 would cap recall in crowded frames, as in VisDrone's own evaluation
+
+bootstrap:
+  replicates: 1000
+  seed: 0
+
+diagnose:
+  - abl_a0_yolo11n_baseline
+
+comparisons: [] # stage 2 adds paired comparisons against A0
+
+# Whole-project run counts, used only to turn pilot timings into a GPU-hour
+# projection. Runs that share a model + resolution are assumed to cost the
+# same per epoch as that pilot (A1/A2/A3/A6 differ only in loss/sampling).
+budget_projection:
+  - config: ../train/abl_a0_yolo11n_baseline.yaml
+    runs: 15 # A0, A1, A2, A3, A6 x 3 seeds
+  - config: ../train/abl_a4_yolo11n_1280.yaml
+    runs: 3
+  - config: ../train/confirm_yolo26s_baseline.yaml
+    runs: 4 # baseline + best recipe x 2 seeds (free-GPU reduction)

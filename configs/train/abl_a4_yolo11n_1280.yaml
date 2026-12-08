@@ -1,0 +1,14 @@
+# A4 -- small-object lever: same as A0 but trained and evaluated at 1280px.
+# Only the input size changes, so any difference is attributable to resolution.
+name: abl_a4_yolo11n_1280
+data: ../data/visdrone.yaml
+split: ../data/split_visdrone.yaml
+model: ../models/yolo11.yaml
+imgsz: 1280
+epochs: 60
+batch: 16
+long_tail:
+  enabled: false
+train_overrides:
+  cache: ram
+  workers: 4 # Kaggle T4 sessions have 4 vCPUs

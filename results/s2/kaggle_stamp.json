@@ -1,0 +1,29 @@
+{
+  "stage": "s2",
+  "part": 1,
+  "commit": "723d419d09cd1e2bf315540f30aa0f64b44172be",
+  "minutes": 401.0,
+  "ultralytics": "8.4.228",
+  "torch": "2.11.0+cu130",
+  "errors": {},
+  "training_finished": true,
+  "finished_at": 1796646746.7329178,
+  "runs_done": [
+    "abl_a0_yolo11n_baseline_seed0",
+    "abl_a0_yolo11n_baseline_seed1",
+    "abl_a0_yolo11n_baseline_seed2",
+    "abl_a1_yolo11n_classbalanced_seed0",
+    "abl_a1_yolo11n_classbalanced_seed1",
+    "abl_a1_yolo11n_classbalanced_seed2",
+    "abl_a2_yolo11n_rfs_seed0",
+    "abl_a2_yolo11n_rfs_seed1",
+    "abl_a2_yolo11n_rfs_seed2",
+    "abl_a3_yolo11n_copypaste_seed0",
+    "abl_a3_yolo11n_copypaste_seed1",
+    "abl_a3_yolo11n_copypaste_seed2",
+    "abl_a4_yolo11n_1280_seed0",
+    "abl_a4_yolo11n_1280_seed1",
+    "abl_a4_yolo11n_1280_seed2"
+  ],
+  "runs_unfinished": []
+}

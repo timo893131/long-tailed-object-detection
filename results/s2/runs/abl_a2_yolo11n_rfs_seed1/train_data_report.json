@@ -1,0 +1,45 @@
+{
+  "original_images": 1000,
+  "steps": [
+    {
+      "strategy": "repeat_factor",
+      "threshold": 0.5,
+      "seed": 1,
+      "class_image_frequency": [
+        0.841,
+        0.617,
+        0.424,
+        0.947,
+        0.77,
+        0.596,
+        0.254,
+        0.181,
+        0.312,
+        0.657
+      ],
+      "class_repeat_factor": [
+        1.0,
+        1.0,
+        1.0859,
+        1.0,
+        1.0,
+        1.0,
+        1.403,
+        1.6621,
+        1.2659,
+        1.0
+      ],
+      "original_images": 1000,
+      "expanded_images": 1261,
+      "images_repeated": 261
+    }
+  ],
+  "train_images": 1261,
+  "match_iterations": true,
+  "train_list_sha256": "4f351cd059341d226cd6d626ce6306811dff52ab83b79d374a116f6b96811605",
+  "epochs": 48,
+  "schedule": {
+    "close_mosaic": 8,
+    "warmup_epochs": 2.4000000000000004
+  }
+}

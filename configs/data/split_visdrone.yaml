@@ -1,0 +1,19 @@
+# VisDrone evaluation split (consumed by src/data/split.py and src/training/train.py).
+# The official 548-image val set is the held-out TEST set, used only for final
+# scoring. A VALIDATION set for checkpoint selection is carved out of the
+# official train set, then a seeded sample of the remaining train images is
+# used for training: the full 6471 images do not fit the free Kaggle GPU budget
+# for 3 seeds x several ablations (S1 measures seconds per epoch to confirm).
+dataset: visdrone.yaml # relative to this file
+train_pool: images/train # 6471 images
+test_from: images/val # 548 images, never used for model selection
+val_size: 200
+train_subset: 1000
+seed: 0
+# dHash distance (out of 64 bits) at or below which two frames count as
+# near-duplicates. VisDrone frames are sampled from video clips, so the report's
+# distance histogram is the check that train and test do not share scenes.
+near_duplicate_hamming: 6
+# Drop near-duplicates of test images from training only if that removes at
+# most this share of training data; otherwise keep them and flag the overlap.
+max_leak_drop_fraction: 0.2

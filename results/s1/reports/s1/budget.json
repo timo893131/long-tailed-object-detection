@@ -1,0 +1,33 @@
+{
+  "pilot_epochs": 3,
+  "measured_sec_per_epoch": {
+    "abl_a0_yolo11n_baseline": 19.149900000000002,
+    "abl_a4_yolo11n_1280": 33.679100000000005,
+    "confirm_yolo26s_baseline": 76.30115
+  },
+  "rows": [
+    {
+      "config": "abl_a0_yolo11n_baseline",
+      "runs": 15,
+      "epochs": 60,
+      "measured_sec_per_epoch": 19.149900000000002,
+      "projected_gpu_hours": 4.787475000000001
+    },
+    {
+      "config": "abl_a4_yolo11n_1280",
+      "runs": 3,
+      "epochs": 60,
+      "measured_sec_per_epoch": 33.679100000000005,
+      "projected_gpu_hours": 1.6839550000000003
+    },
+    {
+      "config": "confirm_yolo26s_baseline",
+      "runs": 4,
+      "epochs": 60,
+      "measured_sec_per_epoch": 76.30115,
+      "projected_gpu_hours": 5.086743333333334
+    }
+  ],
+  "projected_total_gpu_hours": 11.558173333333334,
+  "note": "Projection = pilot seconds/epoch x epochs x runs; excludes evaluation and Colab queueing."
+}

@@ -193,7 +193,7 @@ class TestEvaluate:
         predictions_path = tmp_path / "submission.csv"
         predictions_path.write_text("Image_ID,PredictionString\n1,0.900000 40.00 40.00 20.00 20.00 0\n")
 
-        result = evaluate(predictions_path, labels_dir, images_dir)
+        result = evaluate(predictions_path, labels_dir, images_dir, {0: "car", 1: "hov"})
 
         assert result["mAP50:95"] == pytest.approx(1.0)
         assert result["AP_car"] == pytest.approx(1.0)
@@ -203,7 +203,53 @@ class TestEvaluate:
         predictions_path = tmp_path / "submission.csv"
         predictions_path.write_text("Image_ID,PredictionString\n1,0.900000 40.00 40.00 20.00 20.00 0\n")
 
-        result = evaluate(predictions_path, labels_dir, images_dir)
+        result = evaluate(predictions_path, labels_dir, images_dir, {0: "car", 1: "hov"})
 
         assert "AP_car" in result
         assert "AP_hov" not in result
+
+
+class TestParseGroundTruthForImages:
+    def test_ids_follow_filename_order_and_boxes_are_pixels(self, tmp_path):
+        from src.evaluation.map_eval import parse_ground_truth_for_images
+
+        (tmp_path / "images" / "val").mkdir(parents=True)
+        (tmp_path / "labels" / "val").mkdir(parents=True)
+        for name in ("b", "a"):
+            Image.new("RGB", (100, 50)).save(tmp_path / "images" / "val" / f"{name}.png")
+        (tmp_path / "labels" / "val" / "a.txt").write_text("1 0.5 0.5 0.2 0.2\n")
+        (tmp_path / "labels" / "val" / "b.txt").write_text("")
+        gts = parse_ground_truth_for_images(
+            [tmp_path / "images" / "val" / "b.png", tmp_path / "images" / "val" / "a.png"]
+        )
+        assert gts == [{"image_id": 1, "class_id": 1, "box": pytest.approx((40.0, 20.0, 20.0, 10.0))}]
+
+    def test_missing_label_raises(self, tmp_path):
+        from src.evaluation.map_eval import parse_ground_truth_for_images
+
+        (tmp_path / "images").mkdir()
+        Image.new("RGB", (10, 10)).save(tmp_path / "images" / "x.png")
+        with pytest.raises(FileNotFoundError, match="label file missing"):
+            parse_ground_truth_for_images([tmp_path / "images" / "x.png"])
+
+
+def test_ground_truth_dir_pairs_labels_with_jpeg_images(tmp_path):
+    from src.evaluation.map_eval import parse_ground_truth_dir
+
+    images_dir, labels_dir = tmp_path / "images", tmp_path / "labels"
+    images_dir.mkdir()
+    labels_dir.mkdir()
+    Image.new("RGB", (200, 100)).save(images_dir / "a.jpg")
+    (labels_dir / "a.txt").write_text("3 0.5 0.5 0.1 0.2\n")
+    (gt,) = parse_ground_truth_dir(labels_dir, images_dir)
+    assert gt["class_id"] == 3 and gt["box"] == pytest.approx((90.0, 40.0, 20.0, 20.0))
+
+
+def test_ground_truth_dir_without_a_matching_image_raises(tmp_path):
+    from src.evaluation.map_eval import parse_ground_truth_dir
+
+    (tmp_path / "images").mkdir()
+    (tmp_path / "labels").mkdir()
+    (tmp_path / "labels" / "a.txt").write_text("0 0.5 0.5 0.1 0.1\n")
+    with pytest.raises(FileNotFoundError, match="no image"):
+        parse_ground_truth_dir(tmp_path / "labels", tmp_path / "images")

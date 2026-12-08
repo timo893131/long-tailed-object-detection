@@ -14,13 +14,23 @@ runs:
     train: false
   - config: ../train/confirm_yolo26s_baseline.yaml
     seeds: [0, 1] # free-GPU reduction from 3 seeds, decided in the S1 plan
-  # The YOLO26s "best recipe" run is added here only after the S2 paired
-  # comparisons show which single factor (if any) has a CI that excludes 0.
-  # Adding it before seeing S2 would mean choosing on a hunch.
+  # "Best recipe" chosen from the S2 paired comparisons (results/s2/reports/s2/summary.json):
+  # only A4 (1280 input, +4.2 [+3.8, +4.6]) and A5 (sliced inference, +2.6 [+2.4, +3.0])
+  # have CIs that exclude 0; A1-A3 (long-tail methods) do not, so none is carried forward.
+  # YOLO26s already trains at 1280, so its best recipe is the same weights + sliced
+  # inference (an inference variant below): no extra training run is needed.
 
 inference_variants:
   - name: abl_a5_yolo11n_sliced
     base: abl_a0_yolo11n_baseline
+    sliced: {tile: 960, overlap: 0.25, include_full: true, nms_iou: 0.6}
+  # A6 = the two effective factors combined: A4's 1280 weights + the same slicing.
+  # Tiles of 960 px are predicted at the base run's imgsz (1280), i.e. ~1.33x native.
+  - name: abl_a6_yolo11n_1280_sliced
+    base: abl_a4_yolo11n_1280
+    sliced: {tile: 960, overlap: 0.25, include_full: true, nms_iou: 0.6}
+  - name: confirm_yolo26s_sliced
+    base: confirm_yolo26s_baseline
     sliced: {tile: 960, overlap: 0.25, include_full: true, nms_iou: 0.6}
 
 evaluation:
@@ -34,7 +44,10 @@ bootstrap:
 diagnose:
   - confirm_yolo26s_baseline
 
-comparisons: []
+comparisons:
+  - {baseline: abl_a0_yolo11n_baseline, candidate: abl_a6_yolo11n_1280_sliced}
+  - {baseline: abl_a4_yolo11n_1280, candidate: abl_a6_yolo11n_1280_sliced} # does slicing still add on top of 1280?
+  - {baseline: confirm_yolo26s_baseline, candidate: confirm_yolo26s_sliced} # does it hold on the larger model?
 
 benchmark:
   frames: 548 # the whole held-out test set (frame sizes 1360x765, 960x540, 1920x1080 in their real mix)
@@ -44,7 +57,9 @@ benchmark:
     - abl_a0_yolo11n_baseline
     - abl_a4_yolo11n_1280
     - abl_a5_yolo11n_sliced
+    - abl_a6_yolo11n_1280_sliced
     - confirm_yolo26s_baseline
+    - confirm_yolo26s_sliced
   # RT-DETR-l was the best model of the earlier runs but is not trained here
   # (out of budget). Its architecture is timed with the published COCO weights
   # -- latency only, labelled as such in benchmark.md. AMP stays off for
